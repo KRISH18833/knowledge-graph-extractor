@@ -1,0 +1,105 @@
+{
+  "total_words": 101117,
+  "pages": [
+    {
+      "file": "semiconductor_industry.txt",
+      "title": "Semiconductor industry",
+      "word_count": 1200
+    },
+    {
+      "file": "transistor.txt",
+      "title": "Transistor",
+      "word_count": 6981
+    },
+    {
+      "file": "integrated_circuit.txt",
+      "title": "Integrated circuit",
+      "word_count": 5956
+    },
+    {
+      "file": "moores_law.txt",
+      "title": "Moore's law",
+      "word_count": 5281
+    },
+    {
+      "file": "gordon_moore.txt",
+      "title": "Gordon Moore",
+      "word_count": 1545
+    },
+    {
+      "file": "robert_noyce.txt",
+      "title": "Robert Noyce",
+      "word_count": 2211
+    },
+    {
+      "file": "william_shockley.txt",
+      "title": "William Shockley",
+      "word_count": 4321
+    },
+    {
+      "file": "shockley_semiconductor.txt",
+      "title": "Shockley Semiconductor",
+      "word_count": 1047
+    },
+    {
+      "file": "fairchild_semiconductor.txt",
+      "title": "Fairchild Semiconductor",
+      "word_count": 3206
+    },
+    {
+      "file": "intel.txt",
+      "title": "Intel",
+      "word_count": 15030
+    },
+    {
+      "file": "jack_kilby.txt",
+      "title": "Jack Kilby",
+      "word_count": 900
+    },
+    {
+      "file": "texas_instruments.txt",
+      "title": "Texas Instruments",
+      "word_count": 4018
+    },
+    {
+      "file": "silicon_valley.txt",
+      "title": "Silicon Valley",
+      "word_count": 5712
+    },
+    {
+      "file": "tsmc.txt",
+      "title": "TSMC",
+      "word_count": 4624
+    },
+    {
+      "file": "morris_chang.txt",
+      "title": "Morris Chang",
+      "word_count": 1753
+    },
+    {
+      "file": "asml.txt",
+      "title": "ASML",
+      "word_count": 3325
+    },
+    {
+      "file": "nvidia.txt",
+      "title": "Nvidia",
+      "word_count": 11222
+    },
+    {
+      "file": "jensen_huang.txt",
+      "title": "Jensen Huang",
+      "word_count": 3040
+    },
+    {
+      "file": "advanced_micro_devices.txt",
+      "title": "Advanced Micro Devices",
+      "word_count": 10315
+    },
+    {
+      "file": "samsung_electronics.txt",
+      "title": "Samsung Electronics",
+      "word_count": 9430
+    }
+  ]
+}
