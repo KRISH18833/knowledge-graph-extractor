@@ -5,3 +5,6 @@ __pycache__/
 output/*.json
 output/sample_raw.json
 output/extractions/
+output/graph.gpickle
+output/graph_nodes.csv
+output/graph_edges.csv
