@@ -1,0 +1,7 @@
+google-genai
+networkx
+matplotlib
+python-dotenv
+requests
+beautifulsoup4
+pytest
