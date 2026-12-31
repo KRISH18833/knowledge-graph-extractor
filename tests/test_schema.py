@@ -1,0 +1,141 @@
+"""Tests for src.schema."""
+
+from src.schema import (
+    ENTITY_TYPES,
+    RELATION_SIGNATURES,
+    RELATION_TYPES,
+    entity_key,
+    validate_extraction,
+)
+
+
+def test_validate_extraction_keeps_valid_relation_and_drops_unknown_relation_type():
+    data = {
+        "entities": [
+            {"name": "Intel", "type": "Organisation"},
+            {"name": "Nvidia", "type": "Organisation"},
+        ],
+        "relations": [
+            {
+                "subject": "Intel",
+                "relation": "competes_with",
+                "object": "Nvidia",
+                "evidence": "Intel competes with Nvidia",
+            },
+            {
+                "subject": "Intel",
+                "relation": "bought",
+                "object": "Nvidia",
+                "evidence": "Intel bought Nvidia",
+            },
+        ],
+    }
+
+    cleaned, reasons = validate_extraction(data)
+
+    assert cleaned["relations"] == [
+        {
+            "subject": "Intel",
+            "relation": "competes_with",
+            "object": "Nvidia",
+            "evidence": "Intel competes with Nvidia",
+        }
+    ]
+    assert len(reasons) == 1
+    assert "unknown relation type" in reasons[0]
+    assert "bought" in reasons[0]
+    assert len(cleaned["entities"]) == 2
+
+
+def test_validate_extraction_drops_relation_with_disallowed_type_pair():
+    data = {
+        "entities": [
+            {"name": "Morris Chang", "type": "Person"},
+            {"name": "Taiwan", "type": "Place"},
+        ],
+        "relations": [
+            {
+                "subject": "Morris Chang",
+                "relation": "located_in",
+                "object": "Taiwan",
+                "evidence": "Morris Chang was born in Taiwan",
+            }
+        ],
+    }
+
+    assert ("Person", "Place") not in RELATION_SIGNATURES["located_in"]
+
+    cleaned, reasons = validate_extraction(data)
+
+    assert cleaned["relations"] == []
+    assert len(reasons) == 1
+    assert "not allowed" in reasons[0]
+    assert "(Person, Place)" in reasons[0]
+
+
+def test_validate_extraction_drops_self_relation():
+    data = {
+        "entities": [{"name": "Intel", "type": "Organisation"}],
+        "relations": [
+            {
+                "subject": "Intel",
+                "relation": "acquired",
+                "object": "intel",
+                "evidence": "Intel acquired itself",
+            }
+        ],
+    }
+
+    cleaned, reasons = validate_extraction(data)
+
+    assert cleaned["relations"] == []
+    assert len(reasons) == 1
+    assert "self-relation" in reasons[0]
+
+
+def test_entity_key_matches_case_and_punctuation_variants():
+    assert entity_key("Intel Corp.") == entity_key("intel corp")
+    assert entity_key("Intel Corp.") == "intel corp"
+    assert entity_key("  Moore's   law ") == "moores law"
+
+
+def test_validate_extraction_filters_bad_entities_and_dangling_relations():
+    data = {
+        "entities": [
+            {"name": "Intel", "type": "Organisation"},
+            {"name": "  ", "type": "Person"},
+            {"name": "Mystery", "type": "Company"},
+        ],
+        "relations": [
+            {
+                "subject": "Intel",
+                "relation": "acquired",
+                "object": "Mystery",
+                "evidence": "Intel acquired Mystery",
+            },
+            {
+                "subject": "Intel",
+                "relation": "acquired",
+                "object": "Nobody",
+                "evidence": "Intel acquired Nobody",
+            },
+        ],
+    }
+
+    cleaned, reasons = validate_extraction(data)
+
+    assert cleaned["entities"] == [{"name": "Intel", "type": "Organisation"}]
+    assert cleaned["relations"] == []
+    assert len(reasons) == 4
+    assert any("empty name" in reason for reason in reasons)
+    assert any("unknown entity type" in reason for reason in reasons)
+    assert any("object 'Mystery' is not among the kept entities" in reason for reason in reasons)
+    assert any("object 'Nobody' is not among the kept entities" in reason for reason in reasons)
+
+
+def test_schema_tables_are_consistent():
+    assert set(RELATION_SIGNATURES) == set(RELATION_TYPES)
+    for pairs in RELATION_SIGNATURES.values():
+        for subject_type, object_type in pairs:
+            assert subject_type in ENTITY_TYPES
+            assert object_type in ENTITY_TYPES

@@ -1,0 +1,32 @@
+"""Tests for src.prompts."""
+
+from src.prompts import EXTRACTION_PROMPT
+from src.schema import ENTITY_TYPES, RELATION_TYPES
+
+
+def test_prompt_formats_and_lists_every_schema_type():
+    rendered = EXTRACTION_PROMPT.format(text="SAMPLE TEXT ABOUT INTEL")
+
+    assert "{text}" in EXTRACTION_PROMPT
+    assert "SAMPLE TEXT ABOUT INTEL" in rendered
+    assert "{{" not in rendered
+    assert "}}" not in rendered
+    for entity_type in ENTITY_TYPES:
+        assert entity_type in rendered
+    for relation_type in RELATION_TYPES:
+        assert relation_type in rendered
+
+
+def test_prompt_requires_json_only_output_with_evidence():
+    rendered = EXTRACTION_PROMPT.format(text="SAMPLE TEXT")
+
+    assert (
+        '{"entities": [{"name": str, "type": str}], '
+        '"relations": [{"subject": str, "relation": str, "object": str, "evidence": str}]}'
+    ) in rendered
+    assert "no markdown code fences" in rendered
+    assert "no commentary" in rendered
+    assert 'copied verbatim from the text' in rendered
+    assert "Extract only facts stated in the text" in rendered
+    assert "most complete name" in rendered
+    assert "skip relations you are not confident about" in rendered

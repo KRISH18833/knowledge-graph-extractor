@@ -37,6 +37,16 @@ python -m src.corpus
 
 The live fetch test is marked `network` and is deselected in normal test runs; run it with `pytest -m network`.
 
+## Schema
+
+Extractions are JSON objects with an `entities` list (`name`, `type`) and a `relations` list (`subject`, `relation`, `object`, `evidence`). `src/schema.py` defines the vocabulary and validates raw model output with `validate_extraction()`.
+
+**Entity types:** `Person`, `Organisation`, `Place`, `Product`, `Technology`, `Event`
+
+**Relation types:** `founded`, `works_at`, `led`, `acquired`, `invested_in`, `located_in`, `manufactures`, `invented`, `competes_with`, `partner_of`, `part_of`, `developed`, `succeeded_by`
+
+Each relation must use an allowed (subject type, object type) pair from `RELATION_SIGNATURES`. Validation also drops self-relations and relations whose subject or object is not a kept entity. The extraction prompt lives in `src/prompts.py`; try it on one page with `python -m src.sample_extract` (writes `output/sample_raw.json` and `output/sample_validated.json`).
+
 ## Setup
 
 ```bash
