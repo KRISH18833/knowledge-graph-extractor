@@ -39,3 +39,21 @@ def test_prompt_forbids_spin_offs_and_uncompleted_agreements_as_acquired():
     assert "spin-offs, renamings and sales of divisions are not acquisitions" in lowered
     assert "agreement to buy without completion" in lowered
     assert 'must not be recorded as "acquired"' in lowered
+
+
+def test_prompt_gives_direction_rules_and_succeeded_by_worked_example():
+    rendered = EXTRACTION_PROMPT.format(text="SAMPLE TEXT")
+
+    assert "acquired: the subject is the company that bought" in rendered
+    assert "object is the company that was bought" in rendered
+    assert "seller is the object and the buyer is the subject" in rendered
+    assert "succeeded_by: the subject is the predecessor" in rendered
+    assert "object is the successor" in rendered
+    assert "older role-holder who was replaced by Y" in rendered
+    assert "part_of: the subject is the smaller unit" in rendered
+    assert "object is the larger whole" in rendered
+    assert (
+        '"In 1987, Gordon Moore handed the CEO role to Andy Grove" gives '
+        '{"subject": "Gordon Moore", "relation": "succeeded_by", '
+        '"object": "Andy Grove"}.'
+    ) in rendered

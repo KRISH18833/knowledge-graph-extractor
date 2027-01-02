@@ -45,7 +45,7 @@ Extractions are JSON objects with an `entities` list (`name`, `type`) and a `rel
 
 **Relation types:** `founded`, `works_at`, `led`, `acquired`, `invested_in`, `located_in`, `manufactures`, `invented`, `competes_with`, `partner_of`, `part_of`, `developed`, `succeeded_by`
 
-Each relation must use an allowed (subject type, object type) pair from `RELATION_SIGNATURES`. Validation also drops self-relations and relations whose subject or object is not a kept entity. The extraction prompt lives in `src/prompts.py`; try it on one page with `python -m src.sample_extract` (writes `output/sample_raw.json` and `output/sample_validated.json`).
+Each relation must use an allowed (subject type, object type) pair from `RELATION_SIGNATURES`. Validation also drops self-relations and relations whose subject or object is not a kept entity. `direction_warnings()` in `src/schema.py` checks kept relations for two suspicious direction patterns without dropping them: `acquired` claims whose evidence contains sale/divestiture wording (`sold`, `divest`, `spun off`, `spin off`) where the subject does not appear after the cue (the subject is probably the seller), and `succeeded_by` claims whose evidence contains handover wording (`handed over`, `handed the`, `took over`) where the object does not appear after the cue. The extraction prompt lives in `src/prompts.py` and includes direction rules for `acquired` (subject buyer, object bought; on a sale the seller is the object and the buyer is the subject), `succeeded_by` (subject predecessor, object successor, with the worked example `"In 1987, Gordon Moore handed the CEO role to Andy Grove"` → `Gordon Moore — succeeded_by → Andy Grove`), and `part_of` (subject smaller unit, object larger whole). Try the prompt on one page with `python -m src.sample_extract` (writes `output/sample_raw.json` and `output/sample_validated.json`).
 
 ## Extraction
 
@@ -57,25 +57,26 @@ The full corpus pipeline lives in `src/extract.py` and `src/chunking.py`.
 
 **Recall pass.** After extracting a chunk, `extract_missed_entities()` sends a short follow-up prompt containing the chunk and the entity names already found, and asks for any additional entities of the allowed types that appear in the text. The returned entities are merged into the chunk's result before `validate_extraction()` runs. Each chunk's validated entities and relations are then merged into the file result, deduplicated, and tagged with `source_file` and `chunk_index`.
 
-**Running it.** The corpus run sleeps 1 second between chunks, writes one JSON file per source to `output/extractions/<stem>.json` (raw first-pass response, recall-pass entities, validated per-chunk results, drop reasons, merged entities and relations, and stats), and skips a file whose output already exists so an interrupted run can be resumed. Use `--force` to redo files and `--model` to override the configured model:
+**Running it.** The corpus run sleeps 1 second between chunks, writes one JSON file per source to `output/extractions/<stem>.json` (raw first-pass response, recall-pass entities, validated per-chunk results, drop reasons, direction warnings, merged entities and relations, and stats), and skips a file whose output already exists so an interrupted run can be resumed. Use `--force` to redo files, `--model` to override the configured model, and `--file` (repeatable) to limit a run to named corpus files or stems:
 
 ```bash
 python -m src.extract
 python -m src.extract --model gemini-3.5-flash
 python -m src.extract --model gemini-3.5-flash --force
+python -m src.extract --model gemini-3.5-flash-lite --force --file intel.txt
 ```
 
-For each source file it prints chunks processed, chunks that failed after retries, entities and relations kept, dropped counts with the most common drop reasons, and a total line.
+For each source file it prints chunks processed, chunks that failed after retries, entities and relations kept, dropped counts with the most common drop reasons, and a total line. Direction warnings are logged per chunk and stored under `direction_warnings` in each chunk record; they do not drop relations.
 
-**Model note.** Extraction used `gemini-3.5-flash-lite` after the daily quota was reached; the default model (`gemini-3.8-flash`) was not used for the full run. The three files rebuilt after the Step 6 review were also re-extracted with `gemini-3.5-flash-lite`.
+**Model note.** The full corpus extraction used `gemini-3.5-flash-lite` after the daily quota was reached; the default model (`gemini-3.8-flash`) was not used for the full run. For the direction-rule re-extraction, five of the seven target files (`advanced_micro_devices.txt`, `intel.txt`, `silicon_valley.txt`, `texas_instruments.txt`, `tsmc.txt`) were rebuilt with `gemini-3.5-flash-lite`. The free-tier daily quota (500 requests) was then exhausted, so `nvidia.txt` and `samsung_electronics.txt` were rebuilt with `gemini-3.1-flash-lite` instead; those two extraction JSONs record `"model": "gemini-3.1-flash-lite"`, while all other extraction files record `gemini-3.5-flash-lite`.
 
 ## Graph
 
 The graph is built with NetworkX from the per-file extractions in `output/extractions/`.
 
-**Merging entities.** `load_extractions()` in `src/build_graph.py` reads every extraction JSON file and combines the entity and relation lists while keeping each item's `source_file`. `merge_entities()` groups entity mentions by `entity_key(name)` — case- and punctuation-insensitive, so `"Intel Corp."` and `"intel corp"` become the same entity. For each group the most frequent surface form is the canonical name (ties keep the first seen form), the most frequent type is kept as the node type, every other surface form is listed in `aliases`, and the sorted unique source files are listed in `sources`. When a group's mentions have different types, the node gets `type_conflict = True`. On the current corpus 4,082 entity mentions merge into 3,384 nodes, 22 of which have aliases, and 34 of which have a type conflict.
+**Merging entities.** `load_extractions()` in `src/build_graph.py` reads every extraction JSON file and combines the entity and relation lists while keeping each item's `source_file`. `merge_entities()` groups entity mentions by `entity_key(name)` — case- and punctuation-insensitive, so `"Intel Corp."` and `"intel corp"` become the same entity. For each group the most frequent surface form is the canonical name (ties keep the first seen form), the most frequent type is kept as the node type, every other surface form is listed in `aliases`, and the sorted unique source files are listed in `sources`. When a group's mentions have different types, the node gets `type_conflict = True`. On the current corpus 4,184 entity mentions merge into 3,469 nodes, 27 of which have aliases, and 44 of which have a type conflict.
 
-**Nodes and edges.** Each canonical entity becomes one node with `name`, `type`, `aliases`, `sources` and `type_conflict` attributes. Relation subjects and objects are resolved through the same `entity_key` mapping. A relation whose subject or object is not in the graph is skipped and counted in `graph.graph["skipped_relations"]` (0 for the current corpus, because validation already kept only endpoints that exist in each file). Exact duplicate edges — same subject, relation and object — are merged into one edge keyed by relation type. A merged edge keeps the first occurrence's `source_file` and `chunk_index`, stores all evidence strings in an `evidence` list, counts occurrences in `count`, and records all occurrences in `source_files`, `chunk_indices` and `evidence_records`. The 853 extracted relations become 824 unique edges: 29 duplicate occurrences collapsed into 21 multi-occurrence edges, with a maximum `count` of 4.
+**Nodes and edges.** Each canonical entity becomes one node with `name`, `type`, `aliases`, `sources` and `type_conflict` attributes. Relation subjects and objects are resolved through the same `entity_key` mapping. A relation whose subject or object is not in the graph is skipped and counted in `graph.graph["skipped_relations"]` (0 for the current corpus, because validation already kept only endpoints that exist in each file). Exact duplicate edges — same subject, relation and object — are merged into one edge keyed by relation type. A merged edge keeps the first occurrence's `source_file` and `chunk_index`, stores all evidence strings in an `evidence` list, counts occurrences in `count`, and records all occurrences in `source_files`, `chunk_indices` and `evidence_records`. The 1,056 extracted relations become 1,024 unique edges: 32 duplicate occurrences collapsed into 26 multi-occurrence edges, with a maximum `count` of 4.
 
 **Validation rules added after the Step 6 review.** `KNOWN_BAD_PATTERNS` in `src/schema.py` lists relation-level guards as `(relation, subject_pattern, object_pattern, reason)` tuples. `validate_extraction()` checks them with case-insensitive substring matching on `entity_key` names and drops matching relations with a drop reason:
 
@@ -88,13 +89,19 @@ The graph is built with NetworkX from the per-file extractions in `output/extrac
 
 The extraction prompt in `src/prompts.py` also states that spin-offs, renamings and sales of divisions are not acquisitions, and that an agreement to buy without completion must not be recorded as `acquired`.
 
-**Rebuild after the Step 6 review.** `intel.json`, `samsung_electronics.json` and `silicon_valley.json` in `output/extractions/` were deleted and re-extracted with `python -m src.extract --model gemini-3.5-flash-lite` (other files were skipped because their outputs existed). The first `intel` run had 2 failed chunks and the first `samsung_electronics` run had 1 failed chunk; both files were rerun until all chunks completed. Final results:
+**Direction checks.** The prompt also gives direction rules for `acquired`, `succeeded_by` and `part_of` (including the worked example `"In 1987, Gordon Moore handed the CEO role to Andy Grove"` → `Gordon Moore — succeeded_by → Andy Grove`). `direction_warnings()` flags suspicious `acquired` sale/divestiture evidence and `succeeded_by` handover evidence without dropping relations; each warning is logged and stored in the chunk's `direction_warnings` list. The current extractions contain 6 warnings: 2 for `Samsung — acquired → Seagate Technology` (duplicated across chunks) and 4 for `Texas Instruments — acquired → Raytheon Company`, `TriQuint Semiconductor, Inc.`, `Sterling Software` and `Siemens`. All point to sales where the subject is the seller, not the buyer; the edges remain in the graph because warnings do not filter.
 
-| file | chunks processed | chunks failed | entities kept | relations kept | dropped (entities / relations) | drop reasons |
-| --- | --- | --- | --- | --- | --- | --- |
-| `intel.txt` | 19 | 0 | 563 | 138 | 10 (0 / 10) | disallowed type pair 7, known bad pattern 2, self-relation 1 |
-| `samsung_electronics.txt` | 12 | 0 | 374 | 85 | 26 (0 / 26) | disallowed type pair 24, endpoint not a kept entity 1, self-relation 1 |
-| `silicon_valley.txt` | 7 | 0 | 281 | 48 | 3 (1 / 2) | disallowed type pair 2, unknown entity type 1 |
+**Re-extraction after the direction-rule update.** Seven source files (`advanced_micro_devices.txt`, `intel.txt`, `nvidia.txt`, `samsung_electronics.txt`, `silicon_valley.txt`, `texas_instruments.txt`, `tsmc.txt`) were re-extracted with `python -m src.extract --model gemini-3.5-flash-lite --force --file <name>` (other extraction files were left untouched). Five completed with `gemini-3.5-flash-lite`; after repeated failed chunks and the daily quota limit, `nvidia.txt` and `samsung_electronics.txt` were finished with `gemini-3.1-flash-lite` (see the model note above). Every target file ended with 0 failed chunks. Final results:
+
+| file | model | chunks processed | chunks failed | entities kept | relations kept | dropped (entities / relations) | direction warnings | drop reasons |
+| --- | --- | ---: | ---: | ---: | ---: | --- | ---: | --- |
+| `advanced_micro_devices.txt` | `gemini-3.5-flash-lite` | 15 | 0 | 503 | 134 | 8 (1 / 7) | 0 | disallowed type pair 3, self-relation 2, unknown entity type 1, endpoint not a kept entity 1, missing field 1 |
+| `intel.txt` | `gemini-3.5-flash-lite` | 19 | 0 | 565 | 172 | 19 (0 / 19) | 0 | disallowed type pair 16, known bad pattern 2, missing field 1 |
+| `nvidia.txt` | `gemini-3.1-flash-lite` | 15 | 0 | 473 | 190 | 12 (0 / 12) | 0 | disallowed type pair 9, endpoint not a kept entity 3 |
+| `samsung_electronics.txt` | `gemini-3.1-flash-lite` | 12 | 0 | 439 | 136 | 5 (2 / 3) | 2 | disallowed type pair 3, unknown entity type 2 |
+| `silicon_valley.txt` | `gemini-3.5-flash-lite` | 7 | 0 | 290 | 52 | 3 (0 / 3) | 0 | endpoint not a kept entity 1, missing field 1, self-relation 1 |
+| `texas_instruments.txt` | `gemini-3.5-flash-lite` | 6 | 0 | 243 | 123 | 4 (0 / 4) | 4 | endpoint not a kept entity 3, disallowed type pair 1 |
+| `tsmc.txt` | `gemini-3.5-flash-lite` | 6 | 0 | 151 | 26 | 0 (0 / 0) | 0 | none |
 
 **Running the build.** The command loads the extractions, builds the graph, saves `output/graph.gpickle`, writes `output/graph_nodes.csv` and `output/graph_edges.csv` for inspection, and prints the statistics:
 
@@ -102,7 +109,7 @@ The extraction prompt in `src/prompts.py` also states that spin-offs, renamings 
 python -m src.build_graph
 ```
 
-Current statistics after the rebuild: 3,384 nodes (down from 3,496 at Step 5) and 824 edges (down from 844); entity types Event 116, Organisation 1,043, Person 464, Place 303, Product 889, Technology 569; relation types `acquired` 90, `competes_with` 42, `developed` 102, `founded` 84, `invented` 52, `invested_in` 21, `led` 26, `located_in` 80, `manufactures` 98, `part_of` 28, `partner_of` 34, `succeeded_by` 55, `works_at` 112; 2,683 weakly connected components, the largest containing 570 nodes; 34 type conflicts and 0 skipped relations. The loaded relations fell from 870 to 853 and entity mentions from 4,203 to 4,082. The rebuilt graph no longer contains the `Intel — acquired → Marvell Technology Group`, `Intel — acquired → RealSense`, `Intel — acquired → Tower Semiconductor`, `SK Hynix — acquired → Intel`, `Intel — competes_with → Transmeta` or `Intel — acquired → Classiq` edges, and the reversed `Samsung SDI — succeeded_by → Samsung-NEC` edge is replaced by the correct `Samsung-NEC — succeeded_by → Samsung SDI` direction. `Lantiq` and `Mobileye` no longer appear among Intel's acquisitions because the rebuilt extraction did not emit them.
+Current statistics after the rebuild: 3,469 nodes (up from 3,384 on the previous graph) and 1,024 edges (up from 824); entity types Event 120, Organisation 1,042, Person 462, Place 311, Product 899, Technology 635; relation types `acquired` 102, `competes_with` 58, `developed` 133, `founded` 81, `invented` 46, `invested_in` 27, `led` 44, `located_in` 66, `manufactures` 143, `part_of` 75, `partner_of` 61, `succeeded_by` 67, `works_at` 121; 2,617 weakly connected components, the largest containing 703 nodes; 44 type conflicts and 0 skipped relations. The loaded relations rose from 853 to 1,056 and entity mentions from 4,082 to 4,184; the seven rebuilt files account for 2,664 entity mentions and 833 loaded relations. The rebuilt graph no longer contains `TSMC — competes_with → Intel`, `Intel — invested_in → Classiq`, `Intel — founded → SpectraWatt Incorporated` (replaced by `Intel — invested_in → SpectraWatt Incorporated`), `Intel — acquired → Marvell Technology Group` (replaced by incoming `Marvell Technology Group — acquired → Intel`), `Samsung — invested_in → British Gas` (now `Samsung — partner_of → British Gas`), `Samsung Electronics — succeeded_by → Intel`, `Andy Grove — succeeded_by → Gordon Moore` (now correctly `Gordon Moore — succeeded_by → Andy Grove`) or `World Labs — acquired → AMD` (now correctly `AMD — acquired → World Labs`, whose passage states the acquisition completed in November). `Lantiq`, `Mobileye` and `Classiq` no longer appear among Intel's relations, and the reversed `Samsung SDI — succeeded_by → Samsung-NEC` edge remains replaced by the correct `Samsung-NEC — succeeded_by → Samsung SDI` direction.
 
 **Edge quality sample.** `src/quality.py` samples 20 edges with a fixed seed (`sample_edges(graph, n=20, seed=42)`) and prints each edge with its evidence and source file. It also writes `results/edge_sample.md`, a markdown table with the columns `subject`, `relation`, `object`, `evidence`, `source` and an empty `Correct?` column for manual labelling:
 
@@ -110,7 +117,7 @@ Current statistics after the rebuild: 3,384 nodes (down from 3,496 at Step 5) an
 python -m src.quality
 ```
 
-The 20-edge check from Step 5 was a small sample and is superseded by the 100-edge measurement in the Precision section below: on the current graph, 100 sampled edges score **85.0% strict precision (85/100)** and **97.0% lenient precision (97/100)**, with 85 yes, 12 partial and 3 no labels. The Step 5 sample's three flagged edges (`ArtX — manufactures → Flipper`, `Lucent — partner_of → Bell Labs`, and `Samsung SDI — succeeded_by → Samsung-NEC`) are kept in Known limitations.
+The 20-edge check from Step 5 was a small sample and is superseded by the 100-edge measurement in the Precision section below: on the current graph, 100 sampled edges score **87.0% strict precision (87/100)** and **97.0% lenient precision (97/100)**, with 87 yes, 10 partial and 3 no labels. Of the Step 5 sample's three flagged edges, `ArtX — manufactures → Flipper` is no longer in the graph after re-extracting `advanced_micro_devices.txt`, `Lucent — partner_of → Bell Labs` remains (see Known limitations), and `Samsung SDI — succeeded_by → Samsung-NEC` remains corrected as `Samsung-NEC — succeeded_by → Samsung SDI`.
 
 ## Precision
 
@@ -121,15 +128,23 @@ The 20-edge check from Step 5 was a small sample and is superseded by the 100-ed
 - The 100 rows were labelled manually as `yes` (the text clearly supports subject, relation and object in the stated direction), `partial` (the pair is supported but the relation type or direction is imprecise, or the evidence is only an agreement, plan or comparison) or `no` (unsupported or reversed direction) after reading the passage around the evidence in the named `data/corpus/` file. Every `partial` and `no` row has a note.
 - `python -m src.precision_sample --score` validates that every row has a label in `{yes, partial, no}` (case-insensitive) and prints counts, strict precision (`yes / total`), lenient precision (`(yes + partial) / total`) and per-relation precision. Empty or unrecognised labels raise a clear error.
 
-Measured result on the 100-edge sample from the 824-edge graph (seed 7): **85 yes, 12 partial, 3 no; strict precision 85.0% (85/100); lenient precision 97.0% (97/100)**. For relation types with at least 10 sampled edges:
+Measured result on the 100-edge sample from the 1,024-edge graph (seed 7): **87 yes, 10 partial, 3 no; strict precision 87.0% (87/100); lenient precision 97.0% (97/100)**. The baseline sample from the previous 824-edge graph scored 85 yes, 12 partial, 3 no (strict 85.0%, lenient 97.0%). The same seed-7 sampling procedure was rerun on the rebuilt graph; of the 100 regenerated rows, 8 matched edges from the old sample and kept their original labels and notes unchanged, while the other 92 rows were labelled from the surrounding corpus passages using the same rubric. Per-relation results from `python -m src.precision_sample --score`:
 
 | relation | sampled | yes | partial | no | strict | lenient |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `acquired` | 11 | 8 | 1 | 2 | 72.7% | 81.8% |
-| `developed` | 11 | 11 | 0 | 0 | 100.0% | 100.0% |
-| `founded` | 10 | 8 | 2 | 0 | 80.0% | 100.0% |
-| `manufactures` | 10 | 7 | 3 | 0 | 70.0% | 100.0% |
-| `works_at` | 12 | 11 | 1 | 0 | 91.7% | 100.0% |
+| `acquired` | 9 | 8 | 1 | 0 | 88.9% | 100.0% |
+| `competes_with` | 6 | 5 | 1 | 0 | 83.3% | 100.0% |
+| `developed` | 13 | 10 | 3 | 0 | 76.9% | 100.0% |
+| `founded` | 7 | 7 | 0 | 0 | 100.0% | 100.0% |
+| `invented` | 4 | 4 | 0 | 0 | 100.0% | 100.0% |
+| `invested_in` | 6 | 4 | 2 | 0 | 66.7% | 100.0% |
+| `led` | 7 | 6 | 1 | 0 | 85.7% | 100.0% |
+| `located_in` | 8 | 8 | 0 | 0 | 100.0% | 100.0% |
+| `manufactures` | 10 | 10 | 0 | 0 | 100.0% | 100.0% |
+| `part_of` | 7 | 4 | 1 | 2 | 57.1% | 71.4% |
+| `partner_of` | 6 | 5 | 0 | 1 | 83.3% | 83.3% |
+| `succeeded_by` | 5 | 4 | 1 | 0 | 80.0% | 100.0% |
+| `works_at` | 12 | 12 | 0 | 0 | 100.0% | 100.0% |
 
 The per-row labels and notes are in `results/precision_review.csv`.
 
@@ -158,36 +173,36 @@ pytest tests/test_queries.py
 
 ## Known limitations
 
-The following edges are still judged wrong or partial after the Step 6 rebuild. Nothing was removed by hand: the rebuilt extractions and graph are used as produced, and `results/queries.md` records the affected query results and paths.
+The following edges are still judged wrong or partial after the direction-rule re-extraction. Nothing was removed by hand: the rebuilt extractions and graph are used as produced, and `results/queries.md` records the affected query results and paths.
 
-The precision figures in this README come from one labelling pass on one sample of a graph built from one extraction model (`gemini-3.5-flash-lite`); they describe this graph and are not a general guarantee of precision for other runs, models or corpora.
+The precision figures in this README come from one labelling pass on one sample of a graph built with `gemini-3.5-flash-lite` for 18 files and `gemini-3.1-flash-lite` for `nvidia.txt` and `samsung_electronics.txt`; they describe this graph and are not a general guarantee of precision for other runs, models or corpora.
 
-From the Step 5 20-edge quality sample (`results/edge_sample.md`):
+Resolved from earlier samples by the seven-file re-extraction:
 
-- **Partial — `ArtX — manufactures → Flipper`** (`advanced_micro_devices.txt`): still present; the source says ArtX "engineered" the Flipper graphics chip, which supports `developed` but not `manufactures`.
-- **Partial — `Lucent — partner_of → Bell Labs`** (`moores_law.txt`): still present; the source mentions Lucent's Optical Networking Group at Bell Labs, an organisational affiliation rather than a partnership (Bell Labs was Lucent's research arm).
-- **Resolved from Step 5 — `Samsung SDI — succeeded_by → Samsung-NEC`** (`samsung_electronics.txt`): the reversed edge is no longer in the rebuilt graph; the re-extracted relation is the correct `Samsung-NEC — succeeded_by → Samsung SDI` ("Samsung-NEC later became Samsung SDI").
+- **`ArtX — manufactures → Flipper`** (Step 5 partial) is no longer in the graph.
+- **`Samsung SDI — succeeded_by → Samsung-NEC`** remains corrected as `Samsung-NEC — succeeded_by → Samsung SDI` ("Samsung-NEC later became Samsung SDI").
+- **`TSMC — competes_with → Intel`** and **`Intel — invested_in → Classiq`** are no longer in the graph.
+- **`Intel — founded → SpectraWatt Incorporated`** is gone, replaced by `Intel — invested_in → SpectraWatt Incorporated` (still wrong/partial; listed below).
+- **`Intel — acquired → Marvell Technology Group`** is gone, replaced by incoming `Marvell Technology Group — acquired → Intel` (still wrong/partial; listed below).
+- **`Samsung — invested_in → British Gas`** is gone; the rebuilt extraction has `Samsung — partner_of → British Gas` for the announced partnership.
+- **`Samsung Electronics — succeeded_by → Intel`** is gone.
+- **`Andy Grove — succeeded_by → Gordon Moore`** is gone; the rebuilt edge is the correct direction `Gordon Moore — succeeded_by → Andy Grove` ("Moore handed over his position as CEO to Andy Grove in 1987").
+- **`World Labs — acquired → AMD`** is gone; the rebuilt edge is `AMD — acquired → World Labs`, and the passage states the acquisition completed in November.
 
-Step 6 review edges still present after the rebuild:
+Still present or newly observed wrong/partial edges:
 
-- **Unsupported relation / invalid path — `TSMC — competes_with → Intel`** (`tsmc.txt`): the only evidence is that TSMC's market capitalisation surpassed Intel's; it is not a statement of competition. The edge remains because `tsmc.json` was not rebuilt, and it is still step 2 of the returned `Gordon Moore` → `TSMC` path (shown in `results/queries.md`), so that path should not be trusted.
-- **Wrong relation — `Intel — invested_in → Classiq`** (`intel.txt`): the source only says Intel "agreed to buy" Classiq in October 2026; completion is not stated and no investment is mentioned. The earlier `Intel — acquired → Classiq` row is gone, but this replacement relation is also wrong and appears in the rebuilt query output.
-- **Partial relation — `Intel — founded → SpectraWatt Incorporated`** (`intel.txt`): still present in the rebuilt extraction; the source says Intel "spun off key assets ... to form an independent company, SpectraWatt Incorporated", and the relation vocabulary has no `spun_off` type.
-- **Agreement only (partial) — `Intel — acquired → Fulcrum Microsystems Incorporated`** (`intel.txt`): the evidence says Intel "announced that it had agreed to acquire" Fulcrum; completion is not stated, so under the added prompt rule this should not be recorded as `acquired`.
-- **Agreement only (partial) — `Intel — acquired → Telmap`** (`intel.txt`): the evidence says Intel "reached a deal to acquire" Telmap; completion is not stated.
+- **Direction warnings kept — `Samsung — acquired → Seagate Technology`** (`samsung_electronics.txt`, 2 warnings): Samsung sold its hard disk drive operations to Seagate Technology, so Samsung was the seller. Related sale-passage errors are **`Seagate — acquired → Samsung`** and **`Samsung Electronics — part_of → Seagate`**, both unsupported by "the hard disk division was sold to Seagate".
+- **Direction warnings kept — `Texas Instruments — acquired → Raytheon Company`**, **`Texas Instruments — acquired → TriQuint Semiconductor, Inc.`**, **`Texas Instruments — acquired → Sterling Software`**, and **`Texas Instruments — acquired → Siemens`** (`texas_instruments.txt`, 4 warnings): the passage says TI sold its defense, software and industrial divisions to those buyers; all four trigger the sale-wording warning and remain in the graph because warnings do not drop relations.
+- **Wrong direction/object — `Marvell Technology Group — acquired → Intel`** (`intel.txt`): Intel agreed to sell its XScale processor business to Marvell; Marvell acquired the XScale business, not Intel.
+- **Wrong relation — `Intel — invested_in → SpectraWatt Incorporated`** (`intel.txt`): Intel spun off assets to form SpectraWatt, not an investment.
+- **Partial — `Intel — invested_in → Intel Capital`** (`intel.txt`): the evidence only describes Intel Capital (Intel's investment arm) announcing a startup fund.
+- **Agreement only (partial) — `Intel — acquired → Fulcrum Microsystems Incorporated`** and **`Intel — acquired → Telmap`** (`intel.txt`): the evidence only says Intel announced an agreement / reached a deal to acquire them; completion is not stated.
+- **Partial/outdated part-of — `RealSense — part_of → Intel`** and **`Programmable Solutions Group — part_of → Intel`** (`intel.txt`): the passage says RealSense was spun off as a separate entity, and PSG was spun off and later had its majority stake sold (Intel retained a 49% passive stake).
+- **Partial — `Lucent — partner_of → Bell Labs`** (`moores_law.txt`, Step 5 sample): the source mentions Lucent's Optical Networking Group at Bell Labs, an organisational affiliation rather than a partnership.
+- **Partial competition comparisons — `Samsung — competes_with → Intel`**, **`Samsung Electronics — competes_with → Intel`**, and **`Samsung — competes_with → Hewlett-Packard`** (`samsung_electronics.txt`): the evidence states only that Samsung overtook or surpassed the other company in size/sales, not that they competed directly.
+- **Partial/wrong succession — `Intel — succeeded_by → Fairchild Semiconductor`** (`robert_noyce.txt`): the evidence says Noyce and Moore founded Intel after leaving Fairchild; leaving is not succession.
 
-Removed from the graph by the rebuild (previously flagged in Step 6): `Intel — acquired → Marvell Technology Group`, `Intel — acquired → RealSense`, `Intel — acquired → Tower Semiconductor`, `SK Hynix — acquired → Intel`, `Intel — competes_with → Transmeta`, and `Intel — acquired → Classiq`. The guard also drops `Intel — acquired → Marvell Technology Group` and `SK Hynix — acquired → Intel` at validation time if they are extracted again.
-
-Other errors noticed while reviewing the rebuilt extraction files and query output:
-
-- **Wrong direction — `Samsung — acquired → Seagate`** and **`Samsung — acquired → Seagate Technology`** (`samsung_electronics.txt`): the source says Samsung sold its hard disk drive operations to Seagate Technology in 2011; Samsung did not acquire Seagate.
-- **Wrong relation — `Samsung — invested_in → British Gas`** (`samsung_electronics.txt`): the source describes a partnership to integrate British Gas services into SmartThings, not an investment.
-- **Wrong relation — `Samsung Electronics — succeeded_by → Intel`** (`intel.txt`): the source only says Samsung Electronics briefly surpassed Intel's market position in 2018 and that Intel returned to its former position the following year; this is not corporate succession.
-- **Weak/unsupported competition evidence (partial) — `Samsung — competes_with → Intel`**, **`Samsung Electronics — competes_with → Intel`**, and **`Samsung — competes_with → Hewlett-Packard`** (`samsung_electronics.txt`): the evidence states only that Samsung overtook or surpassed the other company in size/sales, not that they competed directly.
-- **Wrong direction — `World Labs — acquired → AMD`** (`advanced_micro_devices.txt`): the source says AMD agreed to acquire World Labs (completed in November 2026); the direction is reversed. Found in the 100-edge precision sample.
-- **Wrong direction — `Andy Grove — succeeded_by → Gordon Moore`** (`intel.txt`): the source says Moore handed the CEO position to Andy Grove in 1987, so Gordon Moore was succeeded by Andy Grove; the direction is reversed. Found in the 100-edge precision sample.
-
-The 100-edge precision sample also flagged 12 partial edges (notes for each are in `results/precision_review.csv`), covering agreement-only or comparison-only evidence, brand-versus-product `manufactures` edges, and imprecise founder, location, part-of and employment relations.
+The regenerated 100-edge precision sample has 10 partial and 3 no rows (notes for each are in `results/precision_review.csv`). The 3 `no` rows are `Nemotron 3 — part_of → Ultra` (direction reversed: Ultra is a model in the Nemotron 3 family), `San Mateo County — part_of → Silicon Valley` (direction reversed: the text says Silicon Valley lies partly in southern San Mateo County), and `Nvidia — partner_of → Microsoft` (only co-mentioned in antitrust investigations). The 10 partial rows cover agreement/plan-only `acquired` or `invested_in` pairs (ASML–Hermes Microvision, Nvidia–OpenAI), lawsuit-only competition (Apple–Samsung), weak `developed` evidence (Nvidia–SoCs, Samsung–5G, TI–Harpoon), `Intel — invested_in → Intel Capital`, `Elon Musk — led → xAI`, `General Court — part_of → European Court of Justice`, and `Ivy Bridge — succeeded_by → Skylake`.
 
 Additional query-layer limitations:
 

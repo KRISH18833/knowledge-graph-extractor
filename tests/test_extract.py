@@ -338,3 +338,33 @@ def test_extract_corpus_writes_outputs_skips_existing_and_honours_force(
     )
     assert all(entry["skipped"] is False for entry in forced.values())
     assert len(forced_client.models.calls) == 4
+
+
+def test_extract_corpus_can_limit_to_named_files(
+    tmp_path, monkeypatch, fake_sleep
+):
+    monkeypatch.setattr(extract_mod, "CHUNK_DELAY_SECONDS", 0)
+    corpus_dir = tmp_path / "corpus"
+    out_dir = tmp_path / "out"
+    corpus_dir.mkdir()
+    (corpus_dir / "a.txt").write_text("Intel was founded in 1968.", encoding="utf-8")
+    (corpus_dir / "b.txt").write_text("Nvidia designs graphics chips.", encoding="utf-8")
+
+    client = FakeClient(
+        [
+            _main_response(entities=[{"name": "Nvidia", "type": "Organisation"}]),
+            _main_response(entities=[]),
+        ]
+    )
+    summary = extract_corpus(
+        corpus_dir=corpus_dir,
+        model="fake-model",
+        out_dir=out_dir,
+        client=client,
+        files=["b.txt"],
+    )
+
+    assert list(summary) == ["b"]
+    assert summary["b"]["skipped"] is False
+    assert sorted(path.name for path in (out_dir / "extractions").iterdir()) == ["b.json"]
+    assert len(client.models.calls) == 2

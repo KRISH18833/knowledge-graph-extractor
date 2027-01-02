@@ -21,7 +21,12 @@ from google.genai import types
 from . import config
 from .chunking import chunk_text
 from .prompts import EXTRACTION_PROMPT
-from .schema import ENTITY_TYPES, entity_key, validate_extraction
+from .schema import (
+    ENTITY_TYPES,
+    direction_warnings,
+    entity_key,
+    validate_extraction,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -288,6 +293,9 @@ def extract_file(client, path: Path, model: str) -> dict:
             "relations": list(main_relations),
         }
         validated, reasons = validate_extraction(merged_raw)
+        warnings = direction_warnings(validated["relations"])
+        for warning in warnings:
+            logger.warning("%s chunk %d: %s", path.name, index, warning)
 
         failed = bool(
             getattr(raw_main, "failed", False) or getattr(missed, "failed", False)
@@ -316,6 +324,7 @@ def extract_file(client, path: Path, model: str) -> dict:
                 "missed_entities": list(missed),
                 "validated": validated,
                 "drop_reasons": reasons,
+                "direction_warnings": warnings,
             }
         )
 
@@ -416,23 +425,36 @@ def extract_corpus(
     out_dir: Path | str = config.OUTPUT_DIR,
     force: bool = False,
     client=None,
+    files: list[str] | None = None,
 ) -> dict:
     """Extract every ``.txt`` file in ``corpus_dir`` into ``out_dir/extractions``.
 
     Each source file becomes ``<stem>.json`` containing the raw per-chunk
     responses, the validated per-chunk results, the merged tagged entities and
     relations, and stats. Existing outputs are skipped unless ``force`` is true,
-    so an interrupted run can be resumed. The return value maps each file stem
-    to its stats (plus ``source_file``, ``skipped`` and ``output_file``).
+    so an interrupted run can be resumed. If ``files`` is given, only sources
+    whose filename (or stem) is listed are processed. The return value maps each
+    processed file stem to its stats (plus ``source_file``, ``skipped`` and
+    ``output_file``).
     """
     corpus_dir = Path(corpus_dir)
     out_dir = Path(out_dir)
     extractions_dir = out_dir / "extractions"
     extractions_dir.mkdir(parents=True, exist_ok=True)
 
+    selected: set[str] | None = None
+    if files:
+        selected = set()
+        for name in files:
+            path = Path(name)
+            selected.add(path.name)
+            selected.add(path.stem)
+
     summary: dict[str, dict] = {}
     processed_any_chunk = False
     for path in sorted(corpus_dir.glob("*.txt")):
+        if selected is not None and path.name not in selected and path.stem not in selected:
+            continue
         out_path = extractions_dir / f"{path.stem}.json"
         if out_path.exists() and not force:
             try:
@@ -552,10 +574,17 @@ def main(argv: list[str] | None = None) -> None:
         default=config.GEMINI_MODEL,
         help=f"Gemini model to use (default: {config.GEMINI_MODEL})",
     )
+    parser.add_argument(
+        "--file",
+        dest="files",
+        action="append",
+        metavar="FILENAME",
+        help="process only this corpus file (e.g. intel.txt or intel); may be repeated",
+    )
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
-    summary = extract_corpus(model=args.model, force=args.force)
+    summary = extract_corpus(model=args.model, force=args.force, files=args.files)
     _print_summary(summary, config.CORPUS_DIR)
 
 

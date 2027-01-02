@@ -7,6 +7,7 @@ from src.schema import (
     KNOWN_BAD_PATTERNS,
     RELATION_SIGNATURES,
     RELATION_TYPES,
+    direction_warnings,
     entity_key,
     validate_extraction,
 )
@@ -152,6 +153,66 @@ def test_schema_tables_are_consistent():
         for subject_type, object_type in pairs:
             assert subject_type in ENTITY_TYPES
             assert object_type in ENTITY_TYPES
+
+
+def test_direction_warnings_flags_seller_as_subject_for_acquired():
+    relations = [
+        {
+            "subject": "Samsung",
+            "relation": "acquired",
+            "object": "Seagate",
+            "evidence": "Samsung sold its hard disk division to Seagate in 2011.",
+        },
+        {
+            "subject": "Seagate",
+            "relation": "acquired",
+            "object": "Samsung",
+            "evidence": "Samsung sold its hard disk division to Seagate in 2011.",
+        },
+        {
+            "subject": "Intel",
+            "relation": "acquired",
+            "object": "Altera",
+            "evidence": "Intel acquired Altera in 2015.",
+        },
+    ]
+
+    warnings = direction_warnings(relations)
+
+    assert len(warnings) == 1
+    assert "Samsung" in warnings[0]
+    assert "acquired" in warnings[0]
+    assert len(relations) == 3
+
+
+def test_direction_warnings_flags_succeeded_by_object_not_after_verb():
+    relations = [
+        {
+            "subject": "Andy Grove",
+            "relation": "succeeded_by",
+            "object": "Gordon Moore",
+            "evidence": "Moore handed over his position as CEO to Andy Grove in 1987.",
+        },
+        {
+            "subject": "Gordon Moore",
+            "relation": "succeeded_by",
+            "object": "Andy Grove",
+            "evidence": "In 1987, Gordon Moore handed over the CEO role to Andy Grove.",
+        },
+        {
+            "subject": "Andy Grove",
+            "relation": "succeeded_by",
+            "object": "Craig Barrett",
+            "evidence": "Grove succeeded Moore as chairman, and Craig Barrett took over.",
+        },
+    ]
+
+    warnings = direction_warnings(relations)
+
+    assert len(warnings) == 2
+    assert all("succeeded_by" in warning for warning in warnings)
+    assert any("Andy Grove" in warning and "Gordon Moore" in warning for warning in warnings)
+    assert any("Craig Barrett" in warning for warning in warnings)
 
 
 @pytest.mark.parametrize(

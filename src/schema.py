@@ -1,5 +1,6 @@
 """Extraction schema: entity types, relation types, signatures and validation."""
 
+import re
 import unicodedata
 
 ENTITY_TYPES = ["Person", "Organisation", "Place", "Product", "Technology", "Event"]
@@ -107,6 +108,68 @@ def entity_key(name: str) -> str:
         ch for ch in lowered if not unicodedata.category(ch).startswith("P")
     )
     return " ".join(without_punctuation.split())
+
+
+_SELLER_CUE_RE = re.compile(
+    r"\b(?:sold|divest(?:ed|s|ing)?|spun[\s-]+off|spin[\s-]+off)\b",
+    re.IGNORECASE,
+)
+_SUCCESSION_CUE_RE = re.compile(
+    r"\b(?:handed\s+over|handed\s+the|took\s+over)\b",
+    re.IGNORECASE,
+)
+
+
+def _appears_after(text: str, phrase: str, position: int) -> bool:
+    """Return whether ``phrase`` occurs in ``text`` after ``position``."""
+    needle = phrase.strip().casefold()
+    if not needle:
+        return False
+    return text.casefold().find(needle, position) != -1
+
+
+def direction_warnings(relations: list[dict]) -> list[str]:
+    """Return warnings for relations whose evidence suggests a reversed direction.
+
+    This is a deliberately simple, explainable heuristic and never drops
+    relations. It checks two patterns:
+
+    - ``acquired`` evidence containing a whole-word seller cue (``sold``,
+      ``divest``/``divested``, ``spun off``, ``spin off``) where the subject does
+      not appear after the cue, i.e. the subject is probably the seller rather
+      than the buyer.
+    - ``succeeded_by`` evidence containing ``handed over``, ``handed the`` or
+      ``took over`` where the object does not appear after the cue, i.e. the
+      object is probably the predecessor rather than the successor.
+    """
+    warnings: list[str] = []
+    for relation in relations:
+        if not isinstance(relation, dict):
+            continue
+        relation_type = relation.get("relation")
+        subject = relation.get("subject")
+        obj = relation.get("object")
+        evidence = relation.get("evidence")
+        if not all(isinstance(value, str) for value in (subject, obj, evidence)):
+            continue
+
+        if relation_type == "acquired":
+            match = _SELLER_CUE_RE.search(evidence)
+            if match and not _appears_after(evidence, subject, match.end()):
+                warnings.append(
+                    f"Direction warning: {subject!r} -[acquired]-> {obj!r}: "
+                    f"evidence uses sale/divestiture wording ({match.group(0)!r}); "
+                    "check that the subject is the buyer, not the seller."
+                )
+        elif relation_type == "succeeded_by":
+            match = _SUCCESSION_CUE_RE.search(evidence)
+            if match and not _appears_after(evidence, obj, match.end()):
+                warnings.append(
+                    f"Direction warning: {subject!r} -[succeeded_by]-> {obj!r}: "
+                    f"object does not appear after {match.group(0)!r}; check that "
+                    "the subject is the predecessor and the object is the successor."
+                )
+    return warnings
 
 
 def validate_extraction(data: dict) -> tuple[dict, list[str]]:
