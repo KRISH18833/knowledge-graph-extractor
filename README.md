@@ -110,11 +110,28 @@ Current statistics after the rebuild: 3,384 nodes (down from 3,496 at Step 5) an
 python -m src.quality
 ```
 
-Each sampled evidence string was checked against the named file in `data/corpus/` and the `Correct?` column filled in. Out of 20 edges, **17 are yes, 2 are partial and 1 is no**:
+The 20-edge check from Step 5 was a small sample and is superseded by the 100-edge measurement in the Precision section below: on the current graph, 100 sampled edges score **85.0% strict precision (85/100)** and **97.0% lenient precision (97/100)**, with 85 yes, 12 partial and 3 no labels. The Step 5 sample's three flagged edges (`ArtX — manufactures → Flipper`, `Lucent — partner_of → Bell Labs`, and `Samsung SDI — succeeded_by → Samsung-NEC`) are kept in Known limitations.
 
-- **Partial — `ArtX — manufactures → Flipper`** (`advanced_micro_devices.txt`): the source says ArtX "engineered" the Flipper graphics chip, which supports `developed` but not `manufactures`.
-- **Partial — `Lucent — partner_of → Bell Labs`** (`moores_law.txt`): the source mentions Lucent's Optical Networking Group at Bell Labs, an organisational affiliation rather than a partnership (Bell Labs was Lucent's research arm).
-- **No — `Samsung SDI — succeeded_by → Samsung-NEC`** (`samsung_electronics.txt`): the direction is reversed; the source says Samsung-NEC later became Samsung SDI, i.e. Samsung-NEC was succeeded by Samsung SDI. Re-extracting `samsung_electronics.txt` corrected this: the erroneous edge is gone and is replaced by `Samsung-NEC — succeeded_by → Samsung SDI`.
+## Precision
+
+`src/precision_sample.py` measures edge precision on a reproducible stratified random sample of the current graph:
+
+- `sample_edges_for_review(graph, n=100, seed=7)` sorts edges by `(subject, relation, object)`, gives every relation type at least 3 sampled edges where it has at least that many (and all its edges when it has fewer), then randomly fills the remaining slots from the unselected edges. Each sampled edge carries `subject`, `relation`, `object`, `evidence`, `source_file` and `count`.
+- `python -m src.precision_sample` writes `results/precision_review.csv` with columns `id`, `subject`, `relation`, `object`, `evidence`, `source_file`, `label` and `note`; the `label` and `note` columns start empty.
+- The 100 rows were labelled manually as `yes` (the text clearly supports subject, relation and object in the stated direction), `partial` (the pair is supported but the relation type or direction is imprecise, or the evidence is only an agreement, plan or comparison) or `no` (unsupported or reversed direction) after reading the passage around the evidence in the named `data/corpus/` file. Every `partial` and `no` row has a note.
+- `python -m src.precision_sample --score` validates that every row has a label in `{yes, partial, no}` (case-insensitive) and prints counts, strict precision (`yes / total`), lenient precision (`(yes + partial) / total`) and per-relation precision. Empty or unrecognised labels raise a clear error.
+
+Measured result on the 100-edge sample from the 824-edge graph (seed 7): **85 yes, 12 partial, 3 no; strict precision 85.0% (85/100); lenient precision 97.0% (97/100)**. For relation types with at least 10 sampled edges:
+
+| relation | sampled | yes | partial | no | strict | lenient |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `acquired` | 11 | 8 | 1 | 2 | 72.7% | 81.8% |
+| `developed` | 11 | 11 | 0 | 0 | 100.0% | 100.0% |
+| `founded` | 10 | 8 | 2 | 0 | 80.0% | 100.0% |
+| `manufactures` | 10 | 7 | 3 | 0 | 70.0% | 100.0% |
+| `works_at` | 12 | 11 | 1 | 0 | 91.7% | 100.0% |
+
+The per-row labels and notes are in `results/precision_review.csv`.
 
 ## Queries
 
@@ -143,6 +160,8 @@ pytest tests/test_queries.py
 
 The following edges are still judged wrong or partial after the Step 6 rebuild. Nothing was removed by hand: the rebuilt extractions and graph are used as produced, and `results/queries.md` records the affected query results and paths.
 
+The precision figures in this README come from one labelling pass on one sample of a graph built from one extraction model (`gemini-3.5-flash-lite`); they describe this graph and are not a general guarantee of precision for other runs, models or corpora.
+
 From the Step 5 20-edge quality sample (`results/edge_sample.md`):
 
 - **Partial — `ArtX — manufactures → Flipper`** (`advanced_micro_devices.txt`): still present; the source says ArtX "engineered" the Flipper graphics chip, which supports `developed` but not `manufactures`.
@@ -165,6 +184,10 @@ Other errors noticed while reviewing the rebuilt extraction files and query outp
 - **Wrong relation — `Samsung — invested_in → British Gas`** (`samsung_electronics.txt`): the source describes a partnership to integrate British Gas services into SmartThings, not an investment.
 - **Wrong relation — `Samsung Electronics — succeeded_by → Intel`** (`intel.txt`): the source only says Samsung Electronics briefly surpassed Intel's market position in 2018 and that Intel returned to its former position the following year; this is not corporate succession.
 - **Weak/unsupported competition evidence (partial) — `Samsung — competes_with → Intel`**, **`Samsung Electronics — competes_with → Intel`**, and **`Samsung — competes_with → Hewlett-Packard`** (`samsung_electronics.txt`): the evidence states only that Samsung overtook or surpassed the other company in size/sales, not that they competed directly.
+- **Wrong direction — `World Labs — acquired → AMD`** (`advanced_micro_devices.txt`): the source says AMD agreed to acquire World Labs (completed in November 2026); the direction is reversed. Found in the 100-edge precision sample.
+- **Wrong direction — `Andy Grove — succeeded_by → Gordon Moore`** (`intel.txt`): the source says Moore handed the CEO position to Andy Grove in 1987, so Gordon Moore was succeeded by Andy Grove; the direction is reversed. Found in the 100-edge precision sample.
+
+The 100-edge precision sample also flagged 12 partial edges (notes for each are in `results/precision_review.csv`), covering agreement-only or comparison-only evidence, brand-versus-product `manufactures` edges, and imprecise founder, location, part-of and employment relations.
 
 Additional query-layer limitations:
 
