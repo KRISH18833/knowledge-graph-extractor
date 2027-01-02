@@ -6,8 +6,10 @@ import networkx as nx
 import pytest
 
 from src.precision_sample import (
+    PAIRED_COLUMNS,
     REVIEW_COLUMNS,
     sample_edges_for_review,
+    score_paired_edges,
     score_precision,
     write_review_sheet,
 )
@@ -178,3 +180,108 @@ def test_score_precision_raises_on_empty_label(tmp_path):
 
     with pytest.raises(ValueError, match="empty or unrecognised label"):
         score_precision(path)
+
+
+def _paired_row(
+    subject,
+    relation,
+    obj,
+    in_old,
+    in_new,
+    label,
+    old_label="",
+    new_label="",
+    status="",
+    relabel_note="",
+):
+    source_file = "source.txt"
+    return {
+        "key": f"{subject}|{relation}|{obj}|{source_file}",
+        "subject": subject,
+        "relation": relation,
+        "object": obj,
+        "source_file": source_file,
+        "in_old": str(in_old).lower(),
+        "in_new": str(in_new).lower(),
+        "evidence_old": "old evidence" if in_old else "",
+        "evidence_new": "new evidence" if in_new else "",
+        "label": label,
+        "note": "",
+        "old_label": old_label,
+        "old_note": "",
+        "new_label": new_label,
+        "new_note": "",
+        "relabel_note": relabel_note,
+        "status": status,
+        "in_current_graph": "" if status == "removed" else "true",
+        "in_current_extraction": "" if status == "removed" else "true",
+        "presence_note": "",
+    }
+
+
+def test_score_paired_edges_computes_groups_and_shared_changes(tmp_path):
+    path = tmp_path / "paired_edges.csv"
+    rows = [
+        _paired_row("A", "acquired", "B", True, True, "yes", "yes", "yes", "shared"),
+        _paired_row(
+            "C",
+            "acquired",
+            "D",
+            True,
+            True,
+            "partial",
+            "yes",
+            "partial",
+            "shared",
+        ),
+        _paired_row(
+            "E", "founded", "F", True, True, "partial", "partial", "partial", "shared"
+        ),
+        _paired_row("G", "founded", "H", True, False, "yes", "yes", "", "old_only"),
+        _paired_row(
+            "I", "founded", "J", True, False, "partial", "partial", "", "old_only"
+        ),
+        _paired_row("K", "works_at", "L", False, True, "no", "", "no", "new_only"),
+        _paired_row("M", "works_at", "N", False, True, "yes", "", "yes", "new_only"),
+        _paired_row("O", "acquired", "P", True, False, "removed", "yes", "", "removed"),
+    ]
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=PAIRED_COLUMNS)
+        writer.writeheader()
+        writer.writerows(rows)
+
+    result = score_paired_edges(path)
+
+    assert result["total_edges"] == 8
+    assert result["groups"] == {
+        "shared": 3,
+        "old_only": 2,
+        "new_only": 2,
+        "removed": 1,
+    }
+    assert result["old_only_total"] == 3
+
+    assert result["old"]["total"] == 5
+    assert result["old"]["counts"] == {"yes": 3, "partial": 2, "no": 0}
+    assert result["old"]["strict_precision"] == pytest.approx(3 / 5)
+    assert result["old"]["lenient_precision"] == pytest.approx(1.0)
+
+    assert result["new"]["total"] == 5
+    assert result["new"]["counts"] == {"yes": 2, "partial": 2, "no": 1}
+    assert result["new"]["strict_precision"] == pytest.approx(2 / 5)
+    assert result["new"]["lenient_precision"] == pytest.approx(4 / 5)
+
+    shared = result["shared"]
+    assert shared["total"] == 3
+    assert shared["old"]["counts"] == {"yes": 2, "partial": 1, "no": 0}
+    assert shared["old"]["strict_precision"] == pytest.approx(2 / 3)
+    assert shared["old"]["lenient_precision"] == pytest.approx(1.0)
+    assert shared["new"]["counts"] == {"yes": 1, "partial": 2, "no": 0}
+    assert shared["new"]["strict_precision"] == pytest.approx(1 / 3)
+    assert shared["new"]["lenient_precision"] == pytest.approx(1.0)
+    assert shared["changed"] == 1
+    assert shared["unchanged"] == 2
+    assert shared["transitions"] == {"yes->partial": 1}
+    assert shared["improved"] == 0
+    assert shared["worsened"] == 1
+    assert shared["label_changes"][0]["subject"] == "C"

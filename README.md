@@ -68,7 +68,7 @@ python -m src.extract --model gemini-3.5-flash-lite --force --file intel.txt
 
 For each source file it prints chunks processed, chunks that failed after retries, entities and relations kept, dropped counts with the most common drop reasons, and a total line. Direction warnings are logged per chunk and stored under `direction_warnings` in each chunk record; they do not drop relations.
 
-**Model note.** The full corpus extraction used `gemini-3.5-flash-lite` after the daily quota was reached; the default model (`gemini-3.8-flash`) was not used for the full run. For the direction-rule re-extraction, five of the seven target files (`advanced_micro_devices.txt`, `intel.txt`, `silicon_valley.txt`, `texas_instruments.txt`, `tsmc.txt`) were rebuilt with `gemini-3.5-flash-lite`. The free-tier daily quota (500 requests) was then exhausted, so `nvidia.txt` and `samsung_electronics.txt` were rebuilt with `gemini-3.1-flash-lite` instead; those two extraction JSONs record `"model": "gemini-3.1-flash-lite"`, while all other extraction files record `gemini-3.5-flash-lite`.
+**Model note.** The full corpus extraction used `gemini-3.5-flash-lite` after the daily quota was reached; the default model (`gemini-3.8-flash`) was not used for the full run. The two extraction runs used different models for some files. The seven files rebuilt in Step 9 used: `advanced_micro_devices.txt` — `gemini-3.5-flash-lite`; `intel.txt` — `gemini-3.5-flash-lite`; `nvidia.txt` — `gemini-3.1-flash-lite`; `samsung_electronics.txt` — `gemini-3.1-flash-lite`; `silicon_valley.txt` — `gemini-3.5-flash-lite`; `texas_instruments.txt` — `gemini-3.5-flash-lite`; `tsmc.txt` — `gemini-3.5-flash-lite`. The free-tier daily quota (500 requests) for `gemini-3.5-flash-lite` was exhausted after the first five, so `nvidia.txt` and `samsung_electronics.txt` were rebuilt with `gemini-3.1-flash-lite` instead; those two extraction JSONs record `"model": "gemini-3.1-flash-lite"`, while all other extraction files record `gemini-3.5-flash-lite`.
 
 ## Graph
 
@@ -117,18 +117,50 @@ Current statistics after the rebuild: 3,469 nodes (up from 3,384 on the previous
 python -m src.quality
 ```
 
-The 20-edge check from Step 5 was a small sample and is superseded by the 100-edge measurement in the Precision section below: on the current graph, 100 sampled edges score **87.0% strict precision (87/100)** and **97.0% lenient precision (97/100)**, with 87 yes, 10 partial and 3 no labels. Of the Step 5 sample's three flagged edges, `ArtX — manufactures → Flipper` is no longer in the graph after re-extracting `advanced_micro_devices.txt`, `Lucent — partner_of → Bell Labs` remains (see Known limitations), and `Samsung SDI — succeeded_by → Samsung-NEC` remains corrected as `Samsung-NEC — succeeded_by → Samsung SDI`.
+The 20-edge check from Step 5 was a small sample and is superseded by the 100-edge samples and paired comparison in the Precision section below. The Step 8 baseline sample scored 85.0% strict and 97.0% lenient precision; the Step 9 sample scored 87.0% strict and 97.0% lenient on its own. Those two raw numbers are not a valid before/after comparison because the samples share only 8 edges and two rebuilt files used a different model (see Precision and `results/precision_comparison.md`). On the 8 shared edges the paired comparison found no improvement (87.5% strict and 100.0% lenient for both old and new labels, with 0 label changes). Of the Step 5 sample's three flagged edges, `ArtX — manufactures → Flipper` is no longer in the graph after re-extracting `advanced_micro_devices.txt`, `Lucent — partner_of → Bell Labs` remains (see Known limitations), and `Samsung SDI — succeeded_by → Samsung-NEC` remains corrected as `Samsung-NEC — succeeded_by → Samsung SDI`.
 
 ## Precision
 
 `src/precision_sample.py` measures edge precision on a reproducible stratified random sample of the current graph:
 
 - `sample_edges_for_review(graph, n=100, seed=7)` sorts edges by `(subject, relation, object)`, gives every relation type at least 3 sampled edges where it has at least that many (and all its edges when it has fewer), then randomly fills the remaining slots from the unselected edges. Each sampled edge carries `subject`, `relation`, `object`, `evidence`, `source_file` and `count`.
-- `python -m src.precision_sample` writes `results/precision_review.csv` with columns `id`, `subject`, `relation`, `object`, `evidence`, `source_file`, `label` and `note`; the `label` and `note` columns start empty.
-- The 100 rows were labelled manually as `yes` (the text clearly supports subject, relation and object in the stated direction), `partial` (the pair is supported but the relation type or direction is imprecise, or the evidence is only an agreement, plan or comparison) or `no` (unsupported or reversed direction) after reading the passage around the evidence in the named `data/corpus/` file. Every `partial` and `no` row has a note.
-- `python -m src.precision_sample --score` validates that every row has a label in `{yes, partial, no}` (case-insensitive) and prints counts, strict precision (`yes / total`), lenient precision (`(yes + partial) / total`) and per-relation precision. Empty or unrecognised labels raise a clear error.
+- `python -m src.precision_sample --path <path>` writes a review sheet with columns `id`, `subject`, `relation`, `object`, `evidence`, `source_file`, `label` and `note`; the `label` and `note` columns start empty. The Step 8 baseline sheet is `results/precision_review.csv` (85 yes, 12 partial, 3 no; strict 85.0%, lenient 97.0%). The Step 9 sheet from the rebuilt 1,024-edge graph is `results/precision_review_v2.csv` (87 yes, 10 partial, 3 no; strict 87.0%, lenient 97.0% on its own).
+- The 100 rows in each sheet were labelled manually as `yes` (the text clearly supports subject, relation and object in the stated direction), `partial` (the pair is supported but the relation type or direction is imprecise, or the evidence is only an agreement, plan or comparison) or `no` (unsupported or reversed direction) after reading the passage around the evidence in the named `data/corpus/` file. Every `partial` and `no` row has a note.
+- `python -m src.precision_sample --score --path <sheet>` validates that every row has a label in `{yes, partial, no}` (case-insensitive) and prints counts, strict precision (`yes / total`), lenient precision (`(yes + partial) / total`) and per-relation precision. Empty or unrecognised labels raise a clear error.
+- `python -m src.precision_sample --score-paired` scores `results/paired_edges.csv`, the union of the Step 8 and Step 9 sheets keyed by `(subject, relation, object, source_file)`. Removed edges (no longer in the current graph/extraction output) are excluded; edges present in only one extraction are not counted as wrong for the other.
 
-Measured result on the 100-edge sample from the 1,024-edge graph (seed 7): **87 yes, 10 partial, 3 no; strict precision 87.0% (87/100); lenient precision 97.0% (97/100)**. The baseline sample from the previous 824-edge graph scored 85 yes, 12 partial, 3 no (strict 85.0%, lenient 97.0%). The same seed-7 sampling procedure was rerun on the rebuilt graph; of the 100 regenerated rows, 8 matched edges from the old sample and kept their original labels and notes unchanged, while the other 92 rows were labelled from the surrounding corpus passages using the same rubric. Per-relation results from `python -m src.precision_sample --score`:
+### Step 9 paired comparison
+
+The raw Step 9 sample score is **87.0% strict (87/100) and 97.0% lenient (97/100)** vs the Step 8 baseline **85.0% strict (85/100) and 97.0% lenient (97/100)**. **These non-paired numbers are not a valid before/after comparison and should not be cited as evidence that the direction rules helped.** The samples come from different graphs and share only 8 of 100 edges, and the two extraction runs used different models for some files. The paired comparison in `results/precision_comparison.md` is the valid comparison:
+
+| group | edges |
+| --- | ---: |
+| Shared by both sheets | 8 |
+| Old only, still present in current graph/extraction output | 58 |
+| New only | 92 |
+| Removed (old only, no longer present) | 34 |
+| **Total union** | **192** |
+
+Old-only edges total 92 (58 retained plus 34 removed). Over edges present in the current graph/extraction output, excluding removed edges and treating edges absent from an extraction as not present rather than wrong:
+
+| extraction | present edges counted | yes | partial | no | strict precision | lenient precision |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Old (Step 8) | 66 | 60 | 6 | 0 | 90.9% (60/66) | 100.0% (66/66) |
+| New (Step 9) | 100 | 87 | 10 | 3 | 87.0% (87/100) | 97.0% (97/100) |
+
+On the **8 shared edges** the labels did not change (0 upgraded, 0 downgraded, 8 unchanged): both old and new labels score **87.5% strict (7/8) and 100.0% lenient (8/8)**. The paired comparison therefore shows **no improvement** in precision on the like-for-like shared subset. The direction rules are not shown to have fixed precision, and no label changes were made in the paired review.
+
+The two extraction runs used different models for some files. The seven files rebuilt in Step 9 used:
+
+- `advanced_micro_devices.txt` — `gemini-3.5-flash-lite`
+- `intel.txt` — `gemini-3.5-flash-lite`
+- `nvidia.txt` — `gemini-3.1-flash-lite`
+- `samsung_electronics.txt` — `gemini-3.1-flash-lite`
+- `silicon_valley.txt` — `gemini-3.5-flash-lite`
+- `texas_instruments.txt` — `gemini-3.5-flash-lite`
+- `tsmc.txt` — `gemini-3.5-flash-lite`
+
+For reference only, per-relation results from scoring the Step 9 sheet alone (not a comparison) via `python -m src.precision_sample --score --path results/precision_review_v2.csv`:
 
 | relation | sampled | yes | partial | no | strict | lenient |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -146,7 +178,7 @@ Measured result on the 100-edge sample from the 1,024-edge graph (seed 7): **87 
 | `succeeded_by` | 5 | 4 | 1 | 0 | 80.0% | 100.0% |
 | `works_at` | 12 | 12 | 0 | 0 | 100.0% | 100.0% |
 
-The per-row labels and notes are in `results/precision_review.csv`.
+Per-row labels and notes are in `results/precision_review.csv` (Step 8 baseline), `results/precision_review_v2.csv` (Step 9), and `results/paired_edges.csv` (paired union), with the computed report in `results/precision_comparison.md`.
 
 ## Queries
 
@@ -173,11 +205,11 @@ pytest tests/test_queries.py
 
 ## Known limitations
 
-The following edges are still judged wrong or partial after the direction-rule re-extraction. Nothing was removed by hand: the rebuilt extractions and graph are used as produced, and `results/queries.md` records the affected query results and paths.
+The following edges are still judged wrong or partial after the Step 9 re-extraction. Nothing was removed by hand: the rebuilt extractions and graph are used as produced, and `results/queries.md` records the affected query results and paths.
 
-The precision figures in this README come from one labelling pass on one sample of a graph built with `gemini-3.5-flash-lite` for 18 files and `gemini-3.1-flash-lite` for `nvidia.txt` and `samsung_electronics.txt`; they describe this graph and are not a general guarantee of precision for other runs, models or corpora.
+The precision figures in this README come from manual labelling of the Step 8 and Step 9 samples of graphs built with `gemini-3.5-flash-lite` for 18 files and `gemini-3.1-flash-lite` for `nvidia.txt` and `samsung_electronics.txt`; they describe these graphs and are not a general guarantee of precision for other runs, models or corpora.
 
-Resolved from earlier samples by the seven-file re-extraction:
+Edges no longer in the current graph after the seven-file re-extraction:
 
 - **`ArtX — manufactures → Flipper`** (Step 5 partial) is no longer in the graph.
 - **`Samsung SDI — succeeded_by → Samsung-NEC`** remains corrected as `Samsung-NEC — succeeded_by → Samsung SDI` ("Samsung-NEC later became Samsung SDI").
@@ -201,8 +233,12 @@ Still present or newly observed wrong/partial edges:
 - **Partial — `Lucent — partner_of → Bell Labs`** (`moores_law.txt`, Step 5 sample): the source mentions Lucent's Optical Networking Group at Bell Labs, an organisational affiliation rather than a partnership.
 - **Partial competition comparisons — `Samsung — competes_with → Intel`**, **`Samsung Electronics — competes_with → Intel`**, and **`Samsung — competes_with → Hewlett-Packard`** (`samsung_electronics.txt`): the evidence states only that Samsung overtook or surpassed the other company in size/sales, not that they competed directly.
 - **Partial/wrong succession — `Intel — succeeded_by → Fairchild Semiconductor`** (`robert_noyce.txt`): the evidence says Noyce and Moore founded Intel after leaving Fairchild; leaving is not succession.
+- **Partial (retained Step 8 edges) — `Fairchild Camera and Instrument — founded → Fairchild Semiconductor International, Inc.`** (`fairchild_semiconductor.txt`): the text says the company was founded as a division of Fairchild Camera and Instrument; parent affiliation is supported, but the parent is not stated as founder.
+- **Partial (retained Step 8 edge) — `Nvidia — acquired → 3dfx`** (`nvidia.txt`): Nvidia acquired 3dfx's intellectual assets, not 3dfx itself (3dfx went bankrupt).
+- **Partial (retained Step 8 edge) — `Pioneer Fund — invested_in → Foundation for Research and Education on Eugenics and Dysgenics`** (`william_shockley.txt`): Pioneer Fund distributed grant funding to FREED; this is grant funding, not an investment.
+- **Partial (retained Step 8 edge) — `Robert Norman — works_at → General Microelectronics`** (`integrated_circuit.txt`): the text says General Microelectronics introduced a chip developed by Norman and Wanlass; Norman's employment there is not stated.
 
-The regenerated 100-edge precision sample has 10 partial and 3 no rows (notes for each are in `results/precision_review.csv`). The 3 `no` rows are `Nemotron 3 — part_of → Ultra` (direction reversed: Ultra is a model in the Nemotron 3 family), `San Mateo County — part_of → Silicon Valley` (direction reversed: the text says Silicon Valley lies partly in southern San Mateo County), and `Nvidia — partner_of → Microsoft` (only co-mentioned in antitrust investigations). The 10 partial rows cover agreement/plan-only `acquired` or `invested_in` pairs (ASML–Hermes Microvision, Nvidia–OpenAI), lawsuit-only competition (Apple–Samsung), weak `developed` evidence (Nvidia–SoCs, Samsung–5G, TI–Harpoon), `Intel — invested_in → Intel Capital`, `Elon Musk — led → xAI`, `General Court — part_of → European Court of Justice`, and `Ivy Bridge — succeeded_by → Skylake`.
+The Step 9 100-edge precision sample has 10 partial and 3 no rows (notes for each are in `results/precision_review_v2.csv`). The 3 `no` rows are `Nemotron 3 — part_of → Ultra` (direction reversed: Ultra is a model in the Nemotron 3 family), `San Mateo County — part_of → Silicon Valley` (direction reversed: the text says Silicon Valley lies partly in southern San Mateo County), and `Nvidia — partner_of → Microsoft` (only co-mentioned in antitrust investigations). The 10 partial rows cover agreement/plan-only `acquired` or `invested_in` pairs (ASML–Hermes Microvision, Nvidia–OpenAI), lawsuit-only competition (Apple–Samsung), weak `developed` evidence (Nvidia–SoCs, Samsung–5G, TI–Harpoon), `Intel — invested_in → Intel Capital`, `Elon Musk — led → xAI`, `General Court — part_of → European Court of Justice`, and `Ivy Bridge — succeeded_by → Skylake`. No labels were changed while building the paired comparison (`relabel_note` is empty in `results/paired_edges.csv`).
 
 Additional query-layer limitations:
 
