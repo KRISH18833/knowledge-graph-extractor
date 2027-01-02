@@ -95,6 +95,53 @@ Each sampled evidence string was checked against the named file in `data/corpus/
 - **Partial — `Lucent — partner_of → Bell Labs`** (`moores_law.txt`): the source mentions Lucent's Optical Networking Group at Bell Labs, an organisational affiliation rather than a partnership (Bell Labs was Lucent's research arm).
 - **No — `Samsung SDI — succeeded_by → Samsung-NEC`** (`samsung_electronics.txt`): the direction is reversed; the source says Samsung-NEC later became Samsung SDI, i.e. Samsung-NEC was succeeded by Samsung SDI.
 
+## Queries
+
+`src/queries.py` provides four read-only query functions that take a NetworkX graph (the `MultiDiGraph` built by `src.build_graph`) and return plain Python lists and dicts rather than printed text:
+
+- `organisations_within_hops(graph, person_name, hops=2)` resolves `person_name` through `entity_key`, traverses the graph as undirected, and returns every `Organisation` node within `hops` steps as `{name, type, distance, path}`. `path` is the list of relation labels along a shortest route; results are sorted by distance then name. If the person cannot be resolved, a warning is logged and `[]` is returned.
+- `most_connected(graph, n=10, entity_type=None)` returns the top `n` nodes by total degree (in-degree + out-degree, ties broken by name), optionally restricted to one `type`, as `{name, type, in_degree, out_degree, degree}`.
+- `shortest_relationship_path(graph, source_name, target_name)` finds the shortest undirected path between two resolved entities and returns a list of steps `{from, relation, to, direction, evidence}`, where `direction` is `forward` if the stored edge points from `from` to `to` and `reversed` otherwise, and `evidence` is the edge's evidence list. It returns `None` when the entities are disconnected (or an endpoint cannot be resolved), and `[]` when they are the same node.
+- `relations_of(graph, name, relation=None)` returns every edge touching a resolved entity, optionally filtered to one relation type, as `{subject, relation, object, direction, evidence, source_file, chunk_index, count}`; `direction` is `outgoing` or `incoming` relative to the queried entity.
+
+Run the demonstration queries with:
+
+```bash
+python -m src.run_queries
+```
+
+The command loads `output/graph.gpickle` with `load_graph()`, runs the seven required demonstrations, writes labelled sections (description, query call, table and evidence review notes) to [results/queries.md](results/queries.md), and prints the identical report. All six demonstration names resolve directly through `entity_key` in the current graph, so no substitutions were needed; the report includes a "Name resolution" section that records substitutions automatically if a future graph requires them. See [results/queries.md](results/queries.md) for the full output and the evidence review of the returned paths and neighbourhoods.
+
+Tests for the query functions use a small hand-built `MultiDiGraph` (no pickle or network) in `tests/test_queries.py`:
+
+```bash
+pytest tests/test_queries.py
+```
+
+## Known limitations
+
+From the earlier 20-edge quality sample (`results/edge_sample.md`):
+
+- **Partial — `ArtX — manufactures → Flipper`** (`advanced_micro_devices.txt`): the source says ArtX "engineered" the Flipper graphics chip, which supports `developed` but not `manufactures`.
+- **Partial — `Lucent — partner_of → Bell Labs`** (`moores_law.txt`): the source mentions Lucent's Optical Networking Group at Bell Labs, an organisational affiliation rather than a partnership (Bell Labs was Lucent's research arm).
+- **No — `Samsung SDI — succeeded_by → Samsung-NEC`** (`samsung_electronics.txt`): the direction is reversed; the source says Samsung-NEC later became Samsung SDI, i.e. Samsung-NEC was succeeded by Samsung SDI.
+
+New errors found while reviewing the query results (`results/queries.md`):
+
+- **Wrong direction — `Intel — acquired → Marvell Technology Group`** (`intel.txt`): the source says Intel agreed to sell the XScale processor business to Marvell Technology Group (Marvell acquired XScale); it does not say Intel acquired Marvell. A separate supported `Intel — competes_with → Marvell Technology Group` edge exists, but the neighbourhood path for Marvell uses the wrong `acquired` edge.
+- **Wrong relation — `Intel — acquired → RealSense`** (`intel.txt`): the source says Intel "spun off ... RealSense as a separate entity", not that it acquired RealSense.
+- **Wrong relation — `Intel — acquired → Tower Semiconductor`** (`intel.txt`): Intel agreed to acquire Tower Semiconductor in February 2022, then "terminated the acquisition" in August 2023; the acquisition did not complete.
+- **Wrong object/overstated — `SK Hynix — acquired → Intel`** (`intel.txt`): SK Hynix acquired "most of Intel's NAND memory business", not Intel itself. A supported `Intel — competes_with → SK Hynix` edge exists, but the neighbourhood path uses the `acquired` edge.
+- **Overstated/partial — `Intel — acquired → Classiq`** (`intel.txt`): the source only says Intel "agreed to buy" Classiq in October 2026; completion is not stated.
+- **Unsupported relation — `TSMC — competes_with → Intel`** (`tsmc.txt`): the only evidence is that TSMC's market capitalisation surpassed Intel's; the article describes Intel as an IDM that outsources some production to TSMC rather than as a competitor. This edge is the second step of the returned `Gordon Moore` → `TSMC` path, so that path should not be trusted.
+- **Unsupported relation — `Intel — competes_with → Transmeta`** (`intel.txt`): the evidence is a patent-infringement lawsuit settlement and a licence grant, not competition.
+- **Partial relation — `Intel — founded → SpectraWatt Incorporated`** (`intel.txt`): the source says Intel "spun off key assets ... to form an independent company, SpectraWatt Incorporated"; the relation vocabulary has no `spun_off` type.
+
+Additional query-layer limitations:
+
+- Entity resolution merges only exact `entity_key` matches, so variant surface forms such as `Intel`/`Intel Corporation`, `Samsung`/`Samsung Electronics`, `Fairchild`/`Fairchild Semiconductor`, `AMD`/`Advanced Micro Devices`, `ASML`/`ASML Holding N.V.`, `Morris Chang`/`Morris Chang Chung-mou`, and `Shockley`/`William Shockley` remain separate nodes. Neighbour lists therefore include duplicate variants, and several variants can occupy places in the `most_connected` top 10.
+- The review of the stored evidence exposed these mislabelled edges without changing the graph; `results/queries.md` demonstrates the queries against the graph as built (`output/graph.gpickle`) and records the affected paths and rows rather than filtering them out.
+
 ## Setup
 
 ```bash
