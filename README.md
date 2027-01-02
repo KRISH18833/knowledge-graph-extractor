@@ -129,9 +129,9 @@ The 20-edge check from Step 5 was a small sample and is superseded by the 100-ed
 - `python -m src.precision_sample --score --path <sheet>` validates that every row has a label in `{yes, partial, no}` (case-insensitive) and prints counts, strict precision (`yes / total`), lenient precision (`(yes + partial) / total`) and per-relation precision. Empty or unrecognised labels raise a clear error.
 - `python -m src.precision_sample --score-paired` scores `results/paired_edges.csv`, the union of the Step 8 and Step 9 sheets keyed by `(subject, relation, object, source_file)`. Removed edges (no longer in the current graph/extraction output) are excluded; edges present in only one extraction are not counted as wrong for the other.
 
-### Step 9 paired comparison
+### Step 10 paired comparison (Step 8 vs Step 9)
 
-The raw Step 9 sample score is **87.0% strict (87/100) and 97.0% lenient (97/100)** vs the Step 8 baseline **85.0% strict (85/100) and 97.0% lenient (97/100)**. **These non-paired numbers are not a valid before/after comparison and should not be cited as evidence that the direction rules helped.** The samples come from different graphs and share only 8 of 100 edges, and the two extraction runs used different models for some files. The paired comparison in `results/precision_comparison.md` is the valid comparison:
+The raw Step 9 sample score is **87.0% strict (87/100) and 97.0% lenient (97/100)** vs the Step 8 baseline **85.0% strict (85/100) and 97.0% lenient (97/100)**. **These non-paired numbers are not a valid before/after comparison and should not be cited as evidence that the direction rules helped.** The samples come from different graphs and share only 8 of 100 edges, and the two extraction runs used different models for some files. The Step 10 paired comparison in `results/precision_comparison.md` is the valid comparison:
 
 | group | edges |
 | --- | ---: |
@@ -202,6 +202,25 @@ Tests for the query functions use a small hand-built `MultiDiGraph` (no pickle o
 ```bash
 pytest tests/test_queries.py
 ```
+
+## Visualisation
+
+`src/visualise.py` renders the current graph with NetworkX and matplotlib using a fixed layout seed (`LAYOUT_SEED = 42`):
+
+- `draw_subgraph(graph, center_name, hops=1, out_path=RESULTS_DIR / "graph_subgraph.png")` resolves `center_name` through `entity_key`, takes the undirected ego subgraph up to `hops` steps, colours nodes by entity type, sizes nodes by degree, labels edges with their relation types, and includes a legend for the entity types. An unknown entity name raises a clear `ValueError`.
+- `draw_overview(graph, top_n=60, out_path=RESULTS_DIR / "graph_overview.png")` draws the induced subgraph of the `top_n` highest-degree nodes with the same colour and node-size rules and no edge labels.
+
+Run both and print the image paths with:
+
+```bash
+python -m src.visualise
+```
+
+The committed images show a 1-hop ego subgraph centred on Robert Noyce and the 60 highest-degree entities:
+
+![Robert Noyce 1-hop ego subgraph](results/graph_subgraph.png)
+
+![Top 60 entities by degree](results/graph_overview.png)
 
 ## Known limitations
 
