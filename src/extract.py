@@ -228,6 +228,8 @@ def _classify_drop_reason(reason: str) -> str:
         return "relation: endpoint is not a kept entity"
     if "is not allowed for" in lowered:
         return "relation: disallowed type pair"
+    if "known bad pattern" in lowered:
+        return "relation: known bad pattern"
     if "missing subject, relation or object" in lowered:
         return "relation: missing field"
     if "dropped entity" in lowered:

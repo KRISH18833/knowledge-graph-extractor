@@ -203,6 +203,7 @@ def _section(
 
 
 NOYCE_REVIEW = '''**Review.** First-hop edges checked against the stored evidence and `data/corpus/`:
+- `Robert Noyce -[works_at]-> Fairchild`: "Robert Noyce at Fairchild" (supported)
 - `Robert Noyce -[works_at]-> Fairchild Semiconductor`: "Robert Noyce at Fairchild Semiconductor developed the first practical monolithic IC chip." (supported)
 - `Robert Noyce -[founded]-> Intel`: "Robert Noyce of Fairchild Semiconductor (who went on to co-found Intel)" (supported)
 - `Robert Noyce -[founded]-> NM Electronics`: "Instead, they founded the company as NM Electronics on July 18, 1968" (supported; the preceding sentence names Moore and Noyce)
@@ -211,51 +212,46 @@ Second-hop edges checked:
 - `Intel -[competes_with]-> AMD`: "AMD began to compete directly with Intel." (supported)
 - `Intel -[invested_in]-> ASML`: "Intel invested $4.1 billion in ASML in July 2012..." (supported)
 - `Intel -[acquired]-> Altera`: "on completion of its Altera acquisition" (supported)
-- `Intel -[competes_with]-> Arm`: "Arm has become a major competitor for Intel's processor market." (supported)
+- `Intel -[invested_in]-> SambaNova Systems`: "Intel's investment in SambaNova Systems received clearance" (supported)
+- `Intel -[competes_with]-> Marvell Technology Group`: "Intel's competitors in networking include ... Marvell Technology Group" (supported)
+- `Intel -[competes_with]-> Zilog`: "upstart competitors such as AMD, Zilog, and others" (supported)
 
-Wrong or overstated edges in this result:
-- `Intel -[acquired]-> Marvell Technology Group`: the source says Intel agreed to **sell** the XScale processor business to Marvell Technology Group ("the acquisition completed on November 9, 2006" refers to Marvell's purchase of XScale). Wrong direction/relation. A supported `Intel -[competes_with]-> Marvell Technology Group` edge exists ("Intel's competitors in networking include ... Marvell Technology Group"), but the path above uses the wrong `acquired` edge.
-- `Intel -[acquired]-> RealSense`: the source says Intel "spun off ... RealSense as a separate entity"; wrong relation.
-- `Intel -[acquired]-> Tower Semiconductor`: the source says Intel agreed to acquire it in February 2022 but "terminated the acquisition" in August 2023; the acquisition never completed.
-- `SK Hynix -[acquired]-> Intel`: the source says SK Hynix "acquired most of Intel's NAND memory business", not Intel itself; wrong object/overstated. A supported `Intel -[competes_with]-> SK Hynix` edge exists, but the path above uses the `acquired` edge.
-- `Intel -[acquired]-> Classiq`: the source only says Intel "agreed to buy" Classiq in October 2026; completion is not stated (partial).
-- `Intel -[competes_with]-> Transmeta`: the evidence is a patent-infringement lawsuit settlement and a licence grant ("Intel was granted a perpetual non-exclusive license ..."), not competition; unsupported relation.
-- `TSMC -[competes_with]-> Intel`: the only evidence is "TSMC's market capitalisation surpassed that of semiconductor giant Intel for the first time", a market-cap comparison rather than a statement of competition; unsupported relation.
-- `Intel -[founded]-> SpectraWatt Incorporated`: the source says Intel "spun off key assets ... to form an independent company, SpectraWatt Incorporated"; `founded` is partial at best (the schema has no `spun_off` relation type).'''
+Wrong or overstated edges remaining in this result:
+- `Intel -[founded]-> SpectraWatt Incorporated`: the source says Intel "spun off key assets ... to form an independent company, SpectraWatt Incorporated"; `founded` is partial at best (the schema has no `spun_off` relation type).
+- `Intel -[invested_in]-> Classiq`: the source only says Intel "agreed to buy" Classiq in October 2026; it supports neither a completed acquisition nor an investment (wrong relation).
+- `Intel -[acquired]-> Fulcrum Microsystems Incorporated`: the evidence only says Intel "announced that it had agreed to acquire" Fulcrum; completion is not stated (partial under the extraction prompt's agreement rule).
+- `Intel -[acquired]-> Telmap`: the evidence only says Intel "reached a deal to acquire" Telmap; completion is not stated (partial under the extraction prompt's agreement rule).
+- `TSMC -[competes_with]-> Intel`: the only evidence is "TSMC's market capitalisation surpassed that of semiconductor giant Intel for the first time", a market-cap comparison rather than a statement of competition; the TSMC row's `founded -> competes_with` path uses this unsupported edge. (The edge remains because `tsmc.json` was not rebuilt.)'''
 
 MOORE_REVIEW = '''**Review.** First-hop edges checked against the stored evidence and `data/corpus/`:
 - `Gordon Moore -[founded]-> Fairchild Semiconductor`: "Gordon Moore, the co-founder of Fairchild Semiconductor and Intel" (supported)
 - `Gordon Moore -[founded]-> Intel`: "Gordon Moore, who together founded the semiconductor company Intel in July 1968" (supported)
 - `Gordon Moore -[founded]-> Intel Corporation`: "Intel was founded in 1968 by engineers Gordon Moore and Robert Noyce, along with investor Arthur Rock" (supported)
-- `Gordon Moore -[founded]-> NM Electronics`: "Instead, they founded the company as NM Electronics on July 18, 1968" (supported)
+- `NM Electronics` at distance 2 via `founded -> succeeded_by`: `Gordon Moore -[founded]-> Intel Corporation` is supported by "Intel was founded in 1968 by engineers Gordon Moore and Robert Noyce, along with investor Arthur Rock", and the reversed second step `NM Electronics -[succeeded_by]-> Intel Corporation` is supported by "NM Electronics, which later became Intel Corporation."
 
 Second-hop edges checked:
 - `Intel -[acquired]-> Altera`: "on completion of its Altera acquisition" (supported)
 - `Intel -[competes_with]-> Nvidia`: "Intel's competitors in PC chipsets included AMD, VIA Technologies, Silicon Integrated Systems, and Nvidia." (supported)
 - `Intel -[founded]-> OpenFog Consortium`: "Intel, alongside Arm, Dell, Cisco Systems, Microsoft, and Princeton University, founded the OpenFog Consortium" (supported)
 
-Wrong or overstated edges: the same Intel second-hop edges flagged under (a) appear here through Intel:
-- `Intel -[acquired]-> Marvell Technology Group` (Intel sold XScale to Marvell; wrong direction)
-- `Intel -[acquired]-> RealSense` (spun off; wrong relation)
-- `Intel -[acquired]-> Tower Semiconductor` (acquisition terminated; wrong)
-- `SK Hynix -[acquired]-> Intel` (only Intel's NAND memory business was acquired; wrong object/overstated)
-- `Intel -[acquired]-> Classiq` (agreement only; partial)
-- `Intel -[competes_with]-> Transmeta` (licence/lawsuit evidence, not competition; unsupported)
-- `TSMC -[competes_with]-> Intel` (market-cap comparison only; unsupported)
-- `Intel -[founded]-> SpectraWatt Incorporated` (spin-off; partial)'''
+Wrong or overstated edges remaining in this result: the same Intel second-hop edges flagged under (a) appear here through Intel:
+- `Intel -[founded]-> SpectraWatt Incorporated` (spin-off; partial)
+- `Intel -[invested_in]-> Classiq` (agreement to buy, not an investment; wrong relation)
+- `Intel -[acquired]-> Fulcrum Microsystems Incorporated` (agreement only; partial)
+- `Intel -[acquired]-> Telmap` (deal only; partial)
+- `TSMC -[competes_with]-> Intel` (market-cap comparison only; unsupported)'''
 
 KILBY_REVIEW = '''**Review.** The path has a single edge, `Jack Kilby -[works_at]-> Texas Instruments` (forward), so all three of its evidence strings were checked: "Newly employed by Texas Instruments, Kilby recorded his initial ideas", "The germanium hybrid IC was invented by Jack Kilby at Texas Instruments in 1958", and "Jack Kilby, an employee at TI, invented the integrated circuit in 1958." All three support the edge; no wrong edge found.'''
 
 MOORE_TSMC_REVIEW = '''**Review.** Step 1, `Gordon Moore -[founded]-> Intel` (forward), is supported by its evidence: "Gordon Moore, who together founded the semiconductor company Intel in July 1968" and "Gordon Moore, the co-founder of Fairchild Semiconductor and Intel". Step 2, `Intel -[competes_with]-> TSMC` (reversed; stored as `TSMC -[competes_with]-> Intel`), is **wrong/unsupported**: the only evidence is "TSMC's market capitalisation surpassed that of semiconductor giant Intel for the first time", which does not establish competition (the TSMC article instead describes Intel as an IDM that outsources some production to TSMC). The query returns the shortest undirected path in the graph as built, but its second edge is invalid, so this path should not be trusted.'''
 
-INTEL_ACQUIRED_REVIEW = '''**Review.** Edges checked against the stored evidence and `data/corpus/intel.txt`. Checked and not flagged (13): `Altera` ("on completion of its Altera acquisition"), `Fulcrum Microsystems Incorporated` ("agreed to acquire"), `Indisys` ("Intel has acquired Indisys"), `Lantiq` ("agreement to purchase"), `McAfee` ("In 2010, Intel purchased McAfee"), `Mobileye` ("agreed to purchase"), `Movidius` ("Intel acquired computer vision startup Movidius"), `Nervana Systems` ("Intel purchased deep-learning startup Nervana Systems"), `Omek Interactive` ("Intel confirmed the acquisition of Omek Interactive"), `PasswordBox` ("Intel bought PasswordBox"), `Saffron Technology` ("Intel bought cognitive computing company Saffron Technology"), `Siru innovations` ("Intel had acquired Finnish graphics technology firm Siru innovations"), and `Telmap` ("reached a deal to acquire"). Agreement/purchase wording is treated as an acquisition here because the corpus reports these as acquisitions; no contradicting termination was found for these rows.
+INTEL_ACQUIRED_REVIEW = '''**Review.** Edges checked against the stored evidence and `data/corpus/intel.txt`. Supported (9): `Altera` ("on completion of its Altera acquisition"), `Indisys` ("Intel has acquired Indisys"), `McAfee` ("In 2010, Intel purchased McAfee"), `Movidius` ("Intel acquired computer vision startup Movidius"), `Nervana Systems` ("Intel purchased deep-learning startup Nervana Systems"), `Omek Interactive` ("Intel confirmed the acquisition of Omek Interactive"), `PasswordBox` ("Intel bought PasswordBox"), `Saffron Technology` ("Intel bought cognitive computing company Saffron Technology"), and `Siru innovations` ("Intel announced it had acquired Finnish graphics technology firm Siru innovations").
 
 Wrong or overstated rows:
-- `Intel -[acquired]-> Marvell Technology Group`: the source says Intel agreed to **sell** the XScale processor business to Marvell Technology Group; wrong direction/relation.
-- `Intel -[acquired]-> RealSense`: the source says Intel spun off RealSense as a separate entity; wrong relation.
-- `Intel -[acquired]-> Tower Semiconductor`: the source says Intel terminated the acquisition in August 2023; wrong.
-- `SK Hynix -[acquired]-> Intel`: the source says SK Hynix acquired most of Intel's NAND memory business, not Intel; wrong object/overstated.
-- `Intel -[acquired]-> Classiq`: the source only says Intel agreed to buy Classiq in October 2026; completion not stated (partial).'''
+- `Intel -[acquired]-> Fulcrum Microsystems Incorporated`: the evidence only says Intel "announced that it had agreed to acquire" Fulcrum; completion is not stated (partial under the extraction prompt's agreement rule).
+- `Intel -[acquired]-> Telmap`: the evidence only says Intel "reached a deal to acquire" Telmap; completion is not stated (partial under the extraction prompt's agreement rule).
+
+The previously flagged `acquired` rows for Marvell Technology Group, RealSense, Tower Semiconductor and SK Hynix → Intel no longer appear in this result (they were dropped by validation or not produced by the rebuilt extraction); `Intel -[acquired]-> Classiq` is gone but Classiq remains in the graph as `Intel -[invested_in]-> Classiq`, whose evidence is still only an agreement to buy. `Lantiq` and `Mobileye`, which appeared in the earlier extraction, are absent from the rebuilt `intel.json`.'''
 
 
 def build_report(

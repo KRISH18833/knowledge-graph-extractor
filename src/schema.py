@@ -83,6 +83,18 @@ RELATION_SIGNATURES: dict[str, list[tuple[str, str]]] = {
     ],
 }
 
+# Known extraction errors to drop at validation time. Each tuple is
+# (relation, subject_pattern, object_pattern, reason); matching is
+# case-insensitive substring matching on the entity_key-normalised names.
+KNOWN_BAD_PATTERNS: list[tuple[str, str, str, str]] = [
+    ("acquired", "intel", "marvell", "Intel sold XScale to Marvell; direction/relation wrong"),
+    ("acquired", "intel", "realsense", "RealSense was spun off, not acquired"),
+    ("acquired", "intel", "tower semiconductor", "Intel terminated the Tower acquisition"),
+    ("acquired", "sk hynix", "intel", "SK Hynix acquired only Intel's NAND business"),
+    ("competes_with", "tsmc", "intel", "Evidence is a market-cap comparison only"),
+    ("competes_with", "intel", "transmeta", "Evidence is a licence and lawsuit settlement"),
+]
+
 
 def entity_key(name: str) -> str:
     """Normalise an entity name for matching.
@@ -103,8 +115,8 @@ def validate_extraction(data: dict) -> tuple[dict, list[str]]:
     Drops entities without a non-empty name or with a type outside
     ``ENTITY_TYPES``. Drops relations with an unknown relation type, a subject
     or object that is not among the kept entities, a (subject_type, object_type)
-    pair not allowed by ``RELATION_SIGNATURES``, or subject and object being the
-    same entity.
+    pair not allowed by ``RELATION_SIGNATURES``, subject and object being the
+    same entity, or a relation matching ``KNOWN_BAD_PATTERNS``.
 
     Returns:
         ``(cleaned, reasons)`` where ``cleaned`` is
@@ -210,6 +222,24 @@ def validate_extraction(data: dict) -> tuple[dict, list[str]]:
             reasons.append(
                 f"Dropped relation {label}: type pair ({subject_type}, {object_type}) "
                 f"is not allowed for {relation_type!r}"
+            )
+            continue
+
+        subject_key = entity_key(subject)
+        object_key = entity_key(obj)
+        bad_reason = next(
+            (
+                reason
+                for bad_relation, subject_pattern, object_pattern, reason in KNOWN_BAD_PATTERNS
+                if relation_type == bad_relation
+                and subject_pattern.lower() in subject_key
+                and object_pattern.lower() in object_key
+            ),
+            None,
+        )
+        if bad_reason is not None:
+            reasons.append(
+                f"Dropped relation {label}: known bad pattern ({bad_reason})"
             )
             continue
 

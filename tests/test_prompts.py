@@ -30,3 +30,12 @@ def test_prompt_requires_json_only_output_with_evidence():
     assert "Extract only facts stated in the text" in rendered
     assert "most complete name" in rendered
     assert "skip relations you are not confident about" in rendered
+
+
+def test_prompt_forbids_spin_offs_and_uncompleted_agreements_as_acquired():
+    rendered = EXTRACTION_PROMPT.format(text="SAMPLE TEXT")
+    lowered = rendered.lower()
+
+    assert "spin-offs, renamings and sales of divisions are not acquisitions" in lowered
+    assert "agreement to buy without completion" in lowered
+    assert 'must not be recorded as "acquired"' in lowered

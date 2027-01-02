@@ -1,12 +1,25 @@
 """Tests for src.schema."""
 
+import pytest
+
 from src.schema import (
     ENTITY_TYPES,
+    KNOWN_BAD_PATTERNS,
     RELATION_SIGNATURES,
     RELATION_TYPES,
     entity_key,
     validate_extraction,
 )
+
+_BAD_SURFACE_NAMES = {
+    "intel": "Intel",
+    "marvell": "Marvell Technology Group",
+    "realsense": "RealSense",
+    "tower semiconductor": "Tower Semiconductor",
+    "sk hynix": "SK Hynix",
+    "tsmc": "TSMC",
+    "transmeta": "Transmeta",
+}
 
 
 def test_validate_extraction_keeps_valid_relation_and_drops_unknown_relation_type():
@@ -139,3 +152,35 @@ def test_schema_tables_are_consistent():
         for subject_type, object_type in pairs:
             assert subject_type in ENTITY_TYPES
             assert object_type in ENTITY_TYPES
+
+
+@pytest.mark.parametrize(
+    "relation, subject_pattern, object_pattern, reason",
+    KNOWN_BAD_PATTERNS,
+)
+def test_validate_extraction_drops_known_bad_pattern(
+    relation, subject_pattern, object_pattern, reason
+):
+    subject = _BAD_SURFACE_NAMES[subject_pattern].upper()
+    obj = _BAD_SURFACE_NAMES[object_pattern].upper()
+    data = {
+        "entities": [
+            {"name": subject, "type": "Organisation"},
+            {"name": obj, "type": "Organisation"},
+        ],
+        "relations": [
+            {
+                "subject": subject,
+                "relation": relation,
+                "object": obj,
+                "evidence": "known bad edge",
+            }
+        ],
+    }
+
+    cleaned, reasons = validate_extraction(data)
+
+    assert cleaned["relations"] == []
+    assert len(reasons) == 1
+    assert "known bad pattern" in reasons[0]
+    assert reason in reasons[0]
